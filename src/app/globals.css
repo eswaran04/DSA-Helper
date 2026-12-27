@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f1f4ef;
+  --surface: #ffffff;
+  --ink: #16261d;
+  --muted: #53655a;
+  --line: #d3dcd3;
+  --pine: #1d6b4a;
+  --on-pine: #ffffff;
+  --pine-soft: #dcebe2;
+  --marigold: #e58a05;
+  --marigold-deep: #b9620a;
+  --marigold-soft: #fdeecf;
+  --ice: #3a7ca5;
+  --ice-soft: #dcebf4;
+  --danger: #a93a2a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0e1713;
+    --surface: #16221c;
+    --ink: #e6eee8;
+    --muted: #9bb0a3;
+    --line: #2b3b32;
+    --pine: #5fc496;
+    --on-pine: #0c1a13;
+    --pine-soft: #1c382b;
+    --marigold: #f7ac33;
+    --marigold-deep: #d87f14;
+    --marigold-soft: #382a10;
+    --ice: #8cc3e3;
+    --ice-soft: #1a2f3b;
+    --danger: #f0917f;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-pine: var(--pine);
+  --color-on-pine: var(--on-pine);
+  --color-pine-soft: var(--pine-soft);
+  --color-marigold: var(--marigold);
+  --color-marigold-deep: var(--marigold-deep);
+  --color-marigold-soft: var(--marigold-soft);
+  --color-ice: var(--ice);
+  --color-ice-soft: var(--ice-soft);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .card { @apply rounded-2xl border border-line bg-surface p-4 sm:p-5; }
+  .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 font-medium transition-colors disabled:cursor-default disabled:opacity-55; }
+  .btn-main { @apply bg-pine text-on-pine hover:opacity-90; }
+  .btn-quiet { @apply border border-line bg-surface hover:bg-bg; }
+  .btn-text { @apply inline-flex min-h-11 cursor-pointer items-center px-1 text-sm text-muted underline underline-offset-4 hover:text-ink disabled:opacity-55; }
+  .field { @apply min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base; }
+  .label { @apply mb-1 block text-sm font-medium; }
+}
+
+@keyframes bloom {
+  from { transform: scale(0.2) rotate(-40deg); opacity: 0; }
+}
+.bloom { transform-box: fill-box; transform-origin: center; animation: bloom 600ms cubic-bezier(0.2, 1.4, 0.4, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

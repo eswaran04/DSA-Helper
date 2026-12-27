@@ -1,0 +1,163 @@
+import Papa from "papaparse";
+import { linkKey, titleKey } from "./keys";
+
+export const FIELDS = ["day", "problem", "link", "topic", "difficulty", "hint"] as const;
+export type Field = (typeof FIELDS)[number];
+/** Column index for each field that was matched. */
+export type Mapping = Partial<Record<Field, number>>;
+
+export interface ImportRow {
+  day: number;
+  dayLabel: string;
+  sort: number;
+  title: string;
+  link: string | null;
+  topic: string | null;
+  difficulty: string | null;
+  hint: string | null;
+}
+
+export interface RowNote {
+  /** Row number as a spreadsheet shows it; the header is row 1. */
+  row: number;
+  message: string;
+}
+
+export interface ParsedRows {
+  rows: ImportRow[];
+  errors: RowNote[];
+  repeats: RowNote[];
+}
+
+const NAMES: Record<Field, string[]> = {
+  day: ["day", "dayno", "daynumber", "date", "d"],
+  problem: ["problem", "problemname", "problemtitle", "question", "questionname", "title", "name", "sum", "sums"],
+  link: ["link", "url", "problemlink", "questionlink", "leetcode", "leetcodelink", "href"],
+  topic: ["topic", "topics", "pattern", "category", "tag", "tags", "section"],
+  difficulty: ["difficulty", "level"],
+  hint: ["hint", "hints"],
+};
+
+export function parseTable(text: string): { headers: string[]; rows: string[][] } {
+  const parsed = Papa.parse<string[]>(text.replace(/^\uFEFF/, "").trimEnd(), { skipEmptyLines: false });
+  const [headers = [], ...rows] = parsed.data;
+  return { headers: headers.map((h) => h.trim()), rows };
+}
+
+export function guessMapping(headers: string[]): Mapping {
+  const keys = headers.map((h) => h.toLowerCase().replace(/[^a-z]/g, ""));
+  const mapping: Mapping = {};
+  const used = new Set<number>();
+  for (const field of FIELDS) {
+    for (const name of NAMES[field]) {
+      const i = keys.findIndex((k, at) => k === name && !used.has(at));
+      if (i >= 0) {
+        mapping[field] = i;
+        used.add(i);
+        break;
+      }
+    }
+  }
+  return mapping;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+type DayValue = { kind: "number" | "date"; value: number };
+
+function makeDate(y: number, m: number, d: number): DayValue | null {
+  const year = y < 100 ? 2000 + y : y;
+  const date = new Date(Date.UTC(year, m - 1, d));
+  if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return { kind: "date", value: date.getTime() };
+}
+
+function parseDay(raw: string): DayValue | null {
+  const text = raw.trim();
+  let m = /^(?:day|d)?\s*[-#:.]?\s*(\d{1,4})$/i.exec(text);
+  if (m) return { kind: "number", value: Number(m[1]) };
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+  if (m) return makeDate(+m[1], +m[2], +m[3]);
+  // Day before month, as dates are written in India.
+  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(text);
+  if (m) return makeDate(+m[3], +m[2], +m[1]);
+  m = /^(\d{1,2})[\s-]+([a-z]{3})[a-z]*[\s,-]+(\d{4}|\d{2})$/i.exec(text);
+  if (m) {
+    const month = MONTHS.indexOf(m[2].toLowerCase()) + 1;
+    return month ? makeDate(+m[3], month, +m[1]) : null;
+  }
+  return null;
+}
+
+export function isHttpUrl(value: string): boolean {
+  try {
+    return ["http:", "https:"].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
+export function buildRows(table: string[][], mapping: Mapping): ParsedRows {
+  const errors: RowNote[] = [];
+  const repeats: RowNote[] = [];
+  const good: { row: number; day: DayValue; data: Omit<ImportRow, "day" | "dayLabel" | "sort"> }[] = [];
+  let carried: DayValue | null = null;
+
+  table.forEach((cells, i) => {
+    const row = i + 2;
+    const cell = (f: Field) => (mapping[f] === undefined ? "" : (cells[mapping[f]] ?? "").trim());
+    if (cells.every((c) => !c.trim())) return;
+
+    const rawDay = cell("day");
+    if (rawDay) carried = parseDay(rawDay);
+    const day = carried;
+    const title = cell("problem");
+    const link = cell("link");
+    if (!title) return void errors.push({ row, message: "The problem name is missing." });
+    if (!day) {
+      return void errors.push({
+        row,
+        message: rawDay ? `"${rawDay}" is not a day number or a date.` : "The day is missing.",
+      });
+    }
+    if (link && !isHttpUrl(link)) {
+      return void errors.push({ row, message: "The link must start with http:// or https://." });
+    }
+    good.push({
+      row, day,
+      data: {
+        title, link: link || null, topic: cell("topic") || null,
+        difficulty: cell("difficulty") || null, hint: cell("hint") || null,
+      },
+    });
+  });
+
+  // Numbers and dates cannot be put in one order, so keep whichever is more common.
+  const dates = good.filter((g) => g.day.kind === "date").length;
+  const kind = dates > good.length - dates ? "date" : "number";
+  const seen = new Map<string, number>();
+  const kept = good.filter((g) => {
+    if (g.day.kind !== kind) {
+      errors.push({ row: g.row, message: `This row uses a ${g.day.kind}, but most of the list uses ${kind}s.` });
+      return false;
+    }
+    const keys = [titleKey(g.data.title), ...(g.data.link ? [linkKey(g.data.link)] : [])];
+    const first = keys.map((k) => seen.get(k)).find((r) => r !== undefined);
+    if (first !== undefined) {
+      repeats.push({ row: g.row, message: `"${g.data.title}" is already in row ${first}.` });
+      return false;
+    }
+    keys.forEach((k) => seen.set(k, g.row));
+    return true;
+  });
+
+  const order = [...new Set(kept.map((g) => g.day.value))].sort((a, b) => a - b);
+  const rows = kept
+    .map((g, i) => {
+      const day = order.indexOf(g.day.value) + 1;
+      // Dates only set the order. Showing one would make a shifted plan look late.
+      return { ...g.data, day, dayLabel: `Day ${kind === "number" ? g.day.value : day}`, sort: i };
+    })
+    .sort((a, b) => a.day - b.day || a.sort - b.sort);
+  return { rows, errors: errors.sort((a, b) => a.row - b.row), repeats };
+}

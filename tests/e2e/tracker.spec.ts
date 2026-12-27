@@ -1,0 +1,188 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import pg from "pg";
+import { studyDate } from "../../src/lib/game/studyDay";
+import { DB_PORT } from "../../playwright.config";
+import { logIn } from "./logIn";
+
+test.describe.configure({ mode: "serial" });
+
+const LIST = `Day,Problem,Link,Topic,Difficulty
+1,Two Sum,https://leetcode.com/problems/two-sum,Arrays,Easy
+1,Valid Anagram,https://leetcode.com/problems/valid-anagram,Strings,Easy
+soon,Broken row,,,
+2,3Sum,https://leetcode.com/problems/3sum,Arrays,Medium`;
+
+let laptop: BrowserContext;
+let page: Page;
+
+/** Moves all saved work into the past, as if days had gone by. */
+async function daysPass(n: number) {
+  await sql(`update attempts set study_date = study_date - ${n}`);
+  await sql(`update sessions set study_date = study_date - ${n}, started_at = started_at - interval '${n} days'`);
+}
+async function sql(text: string) {
+  const client = new pg.Client({ connectionString: `postgres://postgres:postgres@127.0.0.1:${DB_PORT}/postgres` });
+  await client.connect();
+  try {
+    return (await client.query(text)).rows;
+  } finally {
+    await client.end();
+  }
+}
+const card = (p: Page, title: string) => p.getByRole("article").filter({ has: p.getByRole("heading", { name: title }) });
+async function logResult(p: Page, title: string, outcome: string, confidence: number) {
+  const c = card(p, title);
+  await c.getByRole("button", { name: "Log result" }).click();
+  await c.getByText(outcome).click();
+  await c.getByText(String(confidence), { exact: true }).click();
+  await c.getByRole("button", { name: "Save result" }).click();
+  await expect(c.getByText("Done", { exact: true })).toBeVisible();
+}
+const stat = (p: Page, label: string) => p.locator("dl > div").filter({ hasText: label }).locator("dd");
+
+test.beforeAll(async ({ browser }) => {
+  laptop = await browser.newContext();
+  page = await laptop.newPage();
+});
+test.afterAll(() => laptop.close());
+
+test("log in and see the countdown", async () => {
+  await page.goto("/");
+  await page.getByLabel("Passphrase").fill("wrong one");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByText("That passphrase is not right.")).toBeVisible();
+  await logIn(page);
+  // A date far ahead keeps this step the same whenever the tests run.
+  await page.goto("/settings");
+  await page.getByLabel("Start date").fill("2099-01-01");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText("days to go")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start" })).toHaveCount(0);
+});
+
+test("import a list", async () => {
+  await page.goto("/plan");
+  await page.getByLabel("Your list").fill(LIST);
+  await expect(page.getByText("Row 4:")).toBeVisible();
+  await page.getByRole("button", { name: "Check the list" }).click();
+  await expect(page.getByText("3 new problems")).toBeVisible();
+  await page.getByRole("button", { name: "Import 3 problems" }).click();
+  await expect(page.getByText("0 of 3 problems done")).toBeVisible();
+});
+
+test("start today, run the timer, log a stuck problem", async () => {
+  await page.goto("/settings");
+  await page.getByLabel("Start date").fill(studyDate());
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+
+  await page.goto("/");
+  await expect(stat(page, "day streak")).toHaveText("0");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await expect(card(page, "Two Sum").getByText("Read it twice.")).toBeVisible();
+
+  await logResult(page, "Two Sum", "Got stuck, read the solution", 2);
+  await expect(page.getByText("+20 XP today")).toBeVisible();
+  await expect(stat(page, "day streak")).toHaveText("1");
+  await expect(card(page, "Valid Anagram").getByText("Read it twice.")).toBeVisible();
+});
+
+test("a phone sees the same session", async ({ browser }) => {
+  const phone = await browser.newContext({ viewport: { width: 375, height: 740 } });
+  const p = await phone.newPage();
+  await logIn(p);
+  await expect(p.getByRole("timer")).toBeVisible();
+  await expect(card(p, "Two Sum").getByText("Done", { exact: true })).toBeVisible();
+  await phone.close();
+});
+
+test("the stuck ladder follows the clock", async () => {
+  await sql(`update sessions set focus_started_at = focus_started_at - interval '41 minutes'`);
+  await page.reload();
+  await expect(card(page, "Valid Anagram").getByText("Read the solution now")).toBeVisible();
+});
+
+test("a forgotten timer asks for the real minutes", async () => {
+  await sql(`update sessions set started_at = started_at - interval '2 hours'`);
+  await page.reload();
+  await page.getByRole("button", { name: "Stop timer" }).click();
+  await page.getByLabel(/How many minutes did you really study/).fill("45");
+  await page.locator("form").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("45 min today")).toBeVisible();
+  await expect(page.getByText("+65 XP today")).toBeVisible();
+});
+
+test("undo, then finish the set and keep going", async () => {
+  await logResult(page, "Valid Anagram", "Solved it alone", 4);
+  await expect(page.getByText("Day 1 is done")).toBeVisible();
+  await card(page, "Valid Anagram").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Day 1 is done")).toHaveCount(0);
+  await logResult(page, "Valid Anagram", "Solved it alone", 4);
+  await expect(page.getByText("+130 XP today")).toBeVisible();
+  await page.getByRole("link", { name: "Keep going" }).click();
+  await expect(card(page, "3Sum")).toBeVisible();
+});
+
+test("a timer left on overnight is settled before a new one starts", async () => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await sql(`update sessions set study_date = study_date - 1, started_at = started_at - interval '1 day' where ended_at is null`);
+  await page.reload();
+  await expect(page.getByText(/You left the timer running on/)).toBeVisible();
+  await expect(page.getByRole("timer")).toHaveCount(0);
+  await page.getByLabel(/How many minutes did you really study/).fill("0");
+  await page.locator("form").getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("timer")).toHaveText(/^00:0/);
+  await page.getByRole("button", { name: "Stop timer" }).click();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
+});
+
+test("three days later the stuck problem returns and can be beaten", async () => {
+  await daysPass(3);
+  await page.goto("/");
+  await expect(page.getByText("One to try again")).toBeVisible();
+  await expect(page.getByText("Welcome back.")).toBeVisible();
+  await expect(stat(page, "shown up")).toHaveText("1");
+  await logResult(page, "Two Sum", "Solved it alone", 5);
+  await expect(page.getByText("Today you solved it alone.")).toBeVisible();
+  // 20 for the attempt, 15 alone, 25 for the comeback, 30 for the first day back.
+  await expect(page.getByText("+90 XP today")).toBeVisible();
+  await page.goto("/progress");
+  await expect(page.getByText(/^Stuck .* solved alone/)).toBeVisible();
+});
+
+test("importing again keeps results", async () => {
+  await page.goto("/plan");
+  await page.getByRole("button", { name: "Import a list" }).click();
+  await page.getByLabel("Your list").fill("Day\tProblem\n1\tTwo Sum\n2\tBrand New");
+  await page.getByRole("button", { name: "Check the list" }).click();
+  await expect(page.getByText("1 untouched problem will be removed:")).toBeVisible();
+  await page.getByRole("button", { name: "Import 2 problems" }).click();
+  await expect(page.getByText("2 of 3 problems done")).toBeVisible();
+  const backup = await (await laptop.request.get("/api/export")).json();
+  expect(backup.attempts).toHaveLength(3);
+});
+
+for (const [name, width, scheme] of [["phone", 375, "light"], ["phone-dark", 375, "dark"], ["laptop", 1280, "light"]] as const) {
+  test(`pages fit on a ${name}`, async ({ browser }) => {
+    const errors: string[] = [];
+    const ctx = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: scheme });
+    const p = await ctx.newPage();
+    p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    p.on("pageerror", (e) => errors.push(e.message));
+    await logIn(p);
+    for (const path of ["/", "/progress", "/plan", "/settings"]) {
+      await p.goto(path);
+      await p.waitForLoadState("networkidle");
+      expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
+      await p.screenshot({ path: `test-results/shots/${name}${path === "/" ? "-today" : path.replace("/", "-")}.png`, fullPage: true });
+    }
+    expect(errors).toEqual([]);
+    await ctx.close();
+  });
+}
