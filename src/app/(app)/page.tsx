@@ -34,8 +34,8 @@ function Setup({ hasPlan, hasReminders, daysToStart, startDate }: { hasPlan: boo
 
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ more?: string }> }) {
   const keepGoing = (await searchParams).more === "1";
-  const { db, now, data, o } = await getOverview(keepGoing);
-  const [slot, subs] = await Promise.all([getSlot(db, o.today), listSubscriptions(db)]);
+  const { db, user, now, data, o } = await getOverview(keepGoing);
+  const [slot, subs] = await Promise.all([getSlot(db, user.id, o.today), listSubscriptions(db, user.id)]);
   const stale = data.active !== null && isStale(data.active, now);
   const active = stale ? null : data.active;
   const { streak, plan } = o;
