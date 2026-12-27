@@ -52,6 +52,15 @@ export async function loadAll(db: Db, user: number): Promise<Loaded> {
   };
 }
 
+/** Problems with a result, plus those finished before they were tracked here. */
+async function finished(db: Db, user: number): Promise<Set<number>> {
+  const [logged, before] = await Promise.all([
+    db.selectDistinct({ id: attempts.problemId }).from(attempts).where(owned.attempts(user)),
+    db.select({ id: problems.id }).from(problems).where(and(owned.problems(user), problems.doneBefore)),
+  ]);
+  return new Set([...logged, ...before].map((r) => r.id));
+}
+
 /** Holds one lock per person for the transaction, so two of their devices cannot interleave changes. */
 const lock = (tx: Db, user: number) => tx.execute(sql`select pg_advisory_xact_lock(4242, ${user}::int)`);
 
@@ -75,7 +84,7 @@ export function logAttempt(db: Db, user: number, input: NewAttempt, now = new Da
     const plan = await tx.select({ id: problems.id, day: problems.day, sort: problems.sort }).from(problems).where(owned.problems(user));
     const target = plan.find((p) => p.id === input.problemId);
     if (!target) return false;
-    const done = new Set((await tx.selectDistinct({ id: attempts.problemId }).from(attempts).where(owned.attempts(user))).map((a) => a.id));
+    const done = await finished(tx, user);
 
     const saved = await tx.insert(attempts).values({
       ...input, userId: user, studyDate: studyDate(now), createdAt: now, completedSet: completesSet(plan, done, input.problemId),
@@ -100,8 +109,7 @@ export async function undoAttempt(db: Db, user: number, problemId: number, now =
       .where(and(owned.attempts(user), eq(attempts.problemId, problemId), eq(attempts.studyDate, today)))
       .returning({ id: attempts.id });
     if (gone.length === 0) return;
-    const earlier = await tx.select({ id: attempts.id }).from(attempts).where(and(owned.attempts(user), eq(attempts.problemId, problemId))).limit(1);
-    if (earlier.length > 0) return;
+    if ((await finished(tx, user)).has(problemId)) return;
     // The problem is open again, so its plan day is no longer finished.
     const sameDay = tx.select({ id: problems.id }).from(problems)
       .where(and(owned.problems(user), eq(problems.day, sql`(select p.day from ${problems} p where p.id = ${problemId})`)));
@@ -156,11 +164,7 @@ export function stopSession(db: Db, user: number, minutes: number | null, now = 
 // Plan
 
 async function planMerge(db: Db, user: number, rows: ImportRow[]) {
-  const [existing, done] = await Promise.all([
-    listProblems(db, user),
-    db.selectDistinct({ id: attempts.problemId }).from(attempts).where(owned.attempts(user)),
-  ]);
-  const attempted = new Set(done.map((d) => d.id));
+  const [existing, attempted] = await Promise.all([listProblems(db, user), finished(db, user)]);
   return { existing, merge: mergePlan(existing.map((p) => ({ ...p, attempted: attempted.has(p.id) })), rows) };
 }
 
@@ -175,6 +179,9 @@ export async function previewImport(db: Db, user: number, rows: ImportRow[]) {
   };
 }
 
+/** New rows need a yes or no. When the list says nothing, that is no. */
+const toRow = (row: ImportRow) => ({ ...row, doneBefore: row.doneBefore ?? false });
+
 const chunk = <T>(list: T[], size = 500) =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
@@ -184,11 +191,11 @@ export async function applyImport(db: Db, user: number, rows: ImportRow[]) {
     const { merge } = await planMerge(tx, user, rows);
     if (merge.remove.length) await tx.delete(problems).where(and(owned.problems(user), inArray(problems.id, merge.remove)));
     if (merge.archive.length) {
-      await tx.update(problems).set({ day: 0, dayLabel: "Earlier" }).where(and(owned.problems(user), inArray(problems.id, merge.archive)));
+      await tx.update(problems).set({ day: 0, dayLabel: "Earlier", sprint: null }).where(and(owned.problems(user), inArray(problems.id, merge.archive)));
     }
     // One statement per batch keeps a large re-import fast over the network.
     for (const part of chunk(merge.update)) {
-      await tx.insert(problems).values(part.map(({ id, row }) => ({ id, userId: user, ...row }))).onConflictDoUpdate({
+      await tx.insert(problems).values(part.map(({ id, row }) => ({ id, userId: user, ...toRow(row) }))).onConflictDoUpdate({
         target: problems.id,
         setWhere: owned.problems(user),
         set: {
@@ -197,10 +204,13 @@ export async function applyImport(db: Db, user: number, rows: ImportRow[]) {
           // A list without these columns must not wipe what is already known.
           link: sql`coalesce(excluded.link, ${problems.link})`, topic: sql`coalesce(excluded.topic, ${problems.topic})`,
           difficulty: sql`coalesce(excluded.difficulty, ${problems.difficulty})`, hint: sql`coalesce(excluded.hint, ${problems.hint})`,
+          subject: sql`coalesce(excluded.subject, ${problems.subject})`, sprint: sql`coalesce(excluded.sprint, ${problems.sprint})`,
+          // A list with a progress column decides, so choosing the wrong column can be put right.
+          ...(part[0].row.doneBefore === null ? {} : { doneBefore: sql`excluded.done_before` }),
         },
       });
     }
-    for (const part of chunk(merge.insert)) await tx.insert(problems).values(part.map((row) => ({ ...row, userId: user })));
+    for (const part of chunk(merge.insert)) await tx.insert(problems).values(part.map((row) => ({ ...toRow(row), userId: user })));
   });
 }
 
@@ -211,17 +221,19 @@ export interface ProblemEdit {
   topic: string | null;
   difficulty: string | null;
   hint: string | null;
+  doneBefore: boolean;
 }
 
 /** Adds a problem when `id` is null, otherwise updates it. */
 export async function saveProblem(db: Db, user: number, id: number | null, edit: ProblemEdit) {
   await db.transaction(async (tx) => {
     await lock(tx, user);
-    const others = (await listProblems(tx, user)).filter((p) => p.day === edit.day);
+    const all = await listProblems(tx, user);
+    const others = all.filter((p) => p.day === edit.day);
     const dayLabel = others[0]?.dayLabel ?? `Day ${edit.day}`;
-    const current = others.find((p) => p.id === id);
-    const sort = current?.sort ?? Math.max(-1, ...others.map((p) => p.sort)) + 1;
-    const values = { ...edit, dayLabel, sort };
+    const current = all.find((p) => p.id === id);
+    const sort = (current?.day === edit.day ? current.sort : undefined) ?? Math.max(-1, ...others.map((p) => p.sort)) + 1;
+    const values = { ...edit, dayLabel, sort, sprint: others[0]?.sprint ?? null, subject: current?.subject ?? others[0]?.subject ?? null };
     if (id === null) await tx.insert(problems).values({ ...values, userId: user });
     else await tx.update(problems).set(values).where(and(owned.problems(user), eq(problems.id, id)));
   });
@@ -238,15 +250,18 @@ export function deleteProblem(db: Db, user: number, id: number): Promise<boolean
   });
 }
 
-/** Swaps the problems of two plan days. The day names stay where they are. */
+/** Swaps the problems of two plan days. The day names and sprints stay where they are. */
 export async function swapDays(db: Db, user: number, a: number, b: number) {
   await db.transaction(async (tx) => {
     await lock(tx, user);
     const all = await listProblems(tx, user);
-    const label = (day: number) => all.find((p) => p.day === day)?.dayLabel ?? `Day ${day}`;
+    const place = (day: number) => {
+      const p = all.find((x) => x.day === day);
+      return { day, dayLabel: p?.dayLabel ?? `Day ${day}`, sprint: p?.sprint ?? null };
+    };
     const move = (from: number, to: number) => {
       const ids = all.filter((p) => p.day === from).map((p) => p.id);
-      return ids.length ? tx.update(problems).set({ day: to, dayLabel: label(to) }).where(and(owned.problems(user), inArray(problems.id, ids))) : null;
+      return ids.length ? tx.update(problems).set(place(to)).where(and(owned.problems(user), inArray(problems.id, ids))) : null;
     };
     await move(a, b);
     await move(b, a);

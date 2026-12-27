@@ -1,42 +1,67 @@
 @import "tailwindcss";
 
+/* Frosted glass over a soft glow of the subject colours.
+   Each subject is a line on the map. --*-fill sits under white text, --*-mark sits on the page. */
 :root {
   color-scheme: light;
-  --bg: #f1f4ef;
+  --bg: #edf0f8;
+  --glass: rgb(255 255 255 / 0.58);
+  --glass-strong: rgb(255 255 255 / 0.8);
+  --edge: rgb(255 255 255 / 0.9);
+  --shade: rgb(38 48 92 / 0.12);
+  --glow: 27%;
   --surface: #ffffff;
-  --ink: #16261d;
-  --muted: #53655a;
-  --line: #d3dcd3;
-  --pine: #1d6b4a;
-  --on-pine: #ffffff;
-  --pine-soft: #dcebe2;
-  --marigold: #e58a05;
-  --marigold-deep: #b9620a;
-  --marigold-soft: #fdeecf;
-  --ice: #3a7ca5;
-  --ice-soft: #dcebf4;
-  --danger: #a93a2a;
+  --ink: #131416;
+  --muted: #4b4f5a;
+  --line: rgb(30 38 72 / 0.14);
+  --gold: #d18a00;
+  --gold-soft: #fff0cc;
+  --ice: #2b7fb8;
+  --ice-soft: #dceefa;
+  --danger: #b3261e;
+
+  --dsa-fill: #1f5fe0; --oop-fill: #c9470a; --os-fill: #00805a; --cn-fill: #7443dc;
+  --lld-fill: #b8236f; --db-fill: #007a9f; --sd-fill: #8f5f00; --other-fill: #4b5563;
+  --dsa-mark: #1f5fe0; --oop-mark: #cf4a0a; --os-mark: #00875f; --cn-mark: #7443dc;
+  --lld-mark: #b8236f; --db-mark: #0080a8; --sd-mark: #946200; --other-mark: #5b6472;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #0e1713;
-    --surface: #16221c;
-    --ink: #e6eee8;
-    --muted: #9bb0a3;
-    --line: #2b3b32;
-    --pine: #5fc496;
-    --on-pine: #0c1a13;
-    --pine-soft: #1c382b;
-    --marigold: #f7ac33;
-    --marigold-deep: #d87f14;
-    --marigold-soft: #382a10;
-    --ice: #8cc3e3;
-    --ice-soft: #1a2f3b;
-    --danger: #f0917f;
+    --bg: #0b0d14;
+    --glass: rgb(34 38 50 / 0.5);
+    --glass-strong: rgb(20 23 32 / 0.8);
+    --edge: rgb(255 255 255 / 0.14);
+    --shade: rgb(0 0 0 / 0.35);
+    --glow: 34%;
+    --surface: #17181b;
+    --ink: #f2f2f0;
+    --muted: #b4b8c2;
+    --line: rgb(255 255 255 / 0.14);
+    --gold: #f3b62c;
+    --gold-soft: #32270f;
+    --ice: #7cc4ee;
+    --ice-soft: #152a38;
+    --danger: #ff9a8f;
+
+    --dsa-mark: #5a8bff; --oop-mark: #ee7238; --os-mark: #1fae7c; --cn-mark: #9a78f5;
+    --lld-mark: #d94a92; --db-mark: #18a5d0; --sd-mark: #bd8a1c; --other-mark: #98a1af;
   }
 }
+
+/* Always dark glass, for a card over the dark login map. */
+.night { --glass: rgb(16 18 26 / 0.62); --edge: rgb(255 255 255 / 0.22); --shade: rgb(0 0 0 / 0.5); --ink: #f2f2f0; --muted: #d3d6dd; --danger: #ffb0a7; color: var(--ink); }
+
+:root, [data-subject="dsa"] { --fill: var(--dsa-fill); --mark: var(--dsa-mark); }
+[data-subject="oop"] { --fill: var(--oop-fill); --mark: var(--oop-mark); }
+[data-subject="os"] { --fill: var(--os-fill); --mark: var(--os-mark); }
+[data-subject="cn"] { --fill: var(--cn-fill); --mark: var(--cn-mark); }
+[data-subject="lld"] { --fill: var(--lld-fill); --mark: var(--lld-mark); }
+[data-subject="db"] { --fill: var(--db-fill); --mark: var(--db-mark); }
+[data-subject="sd"] { --fill: var(--sd-fill); --mark: var(--sd-mark); }
+[data-subject="other"] { --fill: var(--other-fill); --mark: var(--other-mark); }
+:root, [data-subject] { --mark-soft: color-mix(in oklab, var(--mark) 15%, transparent); }
 
 @theme inline {
   --color-bg: var(--bg);
@@ -44,17 +69,15 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
-  --color-pine: var(--pine);
-  --color-on-pine: var(--on-pine);
-  --color-pine-soft: var(--pine-soft);
-  --color-marigold: var(--marigold);
-  --color-marigold-deep: var(--marigold-deep);
-  --color-marigold-soft: var(--marigold-soft);
+  --color-fill: var(--fill);
+  --color-mark: var(--mark);
+  --color-mark-soft: var(--mark-soft);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
   --color-ice: var(--ice);
   --color-ice-soft: var(--ice-soft);
   --color-danger: var(--danger);
   --font-sans: var(--font-body), system-ui, sans-serif;
-  --font-display: var(--font-heading), var(--font-body), system-ui, sans-serif;
 }
 
 body {
@@ -62,30 +85,68 @@ body {
   color: var(--ink);
 }
 
-h1, h2, h3 {
-  font-family: var(--font-display);
-  text-wrap: balance;
+/* The glow stays still while the glass moves over it. It uses the fill colours, so both themes share it. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  height: 100lvh;
+  background:
+    radial-gradient(55vw 60vh at 10% 0%, color-mix(in oklab, var(--dsa-fill) var(--glow), transparent) 25%, transparent 72%),
+    radial-gradient(50vw 55vh at 100% 25%, color-mix(in oklab, var(--cn-fill) var(--glow), transparent) 20%, transparent 72%),
+    radial-gradient(55vw 50vh at 80% 100%, color-mix(in oklab, var(--lld-fill) var(--glow), transparent) 15%, transparent 72%),
+    radial-gradient(50vw 50vh at 12% 95%, color-mix(in oklab, var(--db-fill) var(--glow), transparent) 20%, transparent 72%);
 }
+
+/* Solid panels for anyone who asks their device for them. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --glass: var(--surface); --glass-strong: var(--surface); --edge: var(--line); }
+  body::before { display: none; }
+}
+
+h1, h2, h3 { text-wrap: balance; }
 
 :focus-visible {
-  outline: 2px solid var(--pine);
+  outline: 3px solid var(--mark);
   outline-offset: 2px;
 }
+.on-fill :focus-visible { outline-color: #fff; }
+
+@utility glass {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: 0 12px 32px -12px var(--shade), inset 0 1px 0 var(--edge);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
+@utility well { @apply bg-black/20 ring-1 ring-white/20 ring-inset; }
 
 @layer components {
-  .card { @apply rounded-2xl border border-line bg-surface p-4 sm:p-5; }
-  .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 font-medium transition-colors disabled:cursor-default disabled:opacity-55; }
-  .btn-main { @apply bg-pine text-on-pine hover:opacity-90; }
-  .btn-quiet { @apply border border-line bg-surface hover:bg-bg; }
-  .btn-text { @apply inline-flex min-h-11 cursor-pointer items-center px-1 text-sm text-muted underline underline-offset-4 hover:text-ink disabled:opacity-55; }
-  .field { @apply min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base; }
-  .label { @apply mb-1 block text-sm font-medium; }
+  .card { @apply glass rounded-3xl p-5 sm:p-6; }
+  /* Tinted glass: the colour only gets darker, so white text stays readable. */
+  .panel { background: linear-gradient(150deg, var(--fill) 20%, color-mix(in oklab, color-mix(in oklab, var(--fill) 66%, black) 76%, transparent)); border: 1px solid rgb(255 255 255 / 0.28); box-shadow: 0 24px 48px -20px color-mix(in oklab, var(--fill) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.4); @apply rounded-[2rem] text-white backdrop-blur-2xl backdrop-saturate-150; }
+  .title { @apply text-3xl font-extrabold tracking-tight sm:text-4xl; }
+  .h2 { @apply text-xl font-bold tracking-tight; }
+  .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full px-5 py-2 font-semibold transition-[background-color,opacity,transform] active:scale-[0.98] disabled:cursor-default disabled:opacity-50; }
+  .btn-main { @apply bg-ink text-surface hover:opacity-85; }
+  .btn-quiet { @apply bg-(--glass) ring-1 ring-line ring-inset hover:bg-(--glass-strong); }
+  .btn-white { @apply bg-white text-[#131416] hover:bg-white/90; }
+  .btn-glass { @apply well text-white hover:bg-black/35; }
+  .btn-text { @apply inline-flex min-h-11 cursor-pointer items-center px-1 text-sm font-medium text-muted underline decoration-line decoration-2 underline-offset-4 hover:text-ink disabled:opacity-50; }
+  .field { @apply min-h-11 w-full rounded-xl border border-line bg-(--glass-strong) px-3 py-2 text-base text-ink; }
+  .label { @apply mb-1.5 block text-sm font-semibold; }
+  .link { @apply underline decoration-line decoration-2 underline-offset-4 hover:decoration-mark; }
 }
 
-@keyframes bloom {
-  from { transform: scale(0.2) rotate(-40deg); opacity: 0; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .panel { background: var(--fill); }
 }
-.bloom { transform-box: fill-box; transform-origin: center; animation: bloom 600ms cubic-bezier(0.2, 1.4, 0.4, 1); }
+
+/* A station fills in as you arrive. */
+@keyframes arrive { from { transform: scale(0.3); } 60% { transform: scale(1.18); } }
+.arrive { transform-box: fill-box; transform-origin: center; animation: arrive 480ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes here { 70%, 100% { transform: scale(2.1); opacity: 0; } }
+.here { transform-box: fill-box; transform-origin: center; animation: here 2.4s ease-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }

@@ -28,8 +28,8 @@ test("the owner opens sign-ups, and each person has their own plan", async ({ br
   await asha.goto("/plan");
   await asha.getByLabel("Your list").fill("Day,Problem\n1,Only Asha has this");
   await asha.getByRole("button", { name: "Check the list" }).click();
-  await asha.getByRole("button", { name: "Import 1 problem", exact: true }).click();
-  await expect(asha.getByText(/^0 of 1 problems? done/)).toBeVisible();
+  await asha.getByRole("button", { name: "Import 1 item", exact: true }).click();
+  await expect(asha.getByText(/^0 of 1 items? done/)).toBeVisible();
   await asha.goto("/settings");
   await expect(asha.getByText("asha@example.com")).toBeVisible();
   await expect(asha.getByRole("heading", { name: "People" })).toHaveCount(0);
@@ -77,7 +77,7 @@ test("blocking logs a person out at once, and unblocking keeps their plan", asyn
   await expect(owner.getByRole("button", { name: "Block asha" })).toBeVisible();
   await logIn(asha, "asha@example.com");
   await asha.goto("/plan");
-  await expect(asha.getByText(/^0 of 1 problems? done/)).toBeVisible();
+  await expect(asha.getByText(/^0 of 1 items? done/)).toBeVisible();
 });
 
 test("logging out ends the login on the server too", async ({ browser }) => {

@@ -5,7 +5,7 @@ import type { Attempt } from "./types";
 const CHALLENGES = [
   { id: "days", name: "Show up on 5 days", target: 5 },
   { id: "minutes", name: "Study for 240 minutes", target: 240 },
-  { id: "alone", name: "Solve 3 problems alone", target: 3 },
+  { id: "alone", name: "Finish 3 without help", target: 3 },
 ] as const;
 
 export interface Challenge {

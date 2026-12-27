@@ -46,17 +46,26 @@ New sign-ups start closed. The owner opens and closes them in Settings, and can 
 
 Changing a setting takes effect on the next deploy.
 
-## Your problem list
+## Your list
 
-One problem per row, with a header row. Only `Day` and `Problem` are needed.
+One item per row, with a header row. Only the day and the name are needed. An item can be a problem or a lesson: a link whose path starts with `/learning/` counts as a lesson.
 
 ```csv
-Day,Problem,Link,Topic,Difficulty,Hint
-1,Two Sum,https://leetcode.com/problems/two-sum,Arrays,Easy,
-1,Valid Anagram,https://leetcode.com/problems/valid-anagram,Strings,Easy,Count the letters
+Name,Url,Subject,Difficulty,Topics,Sprint,Day,Asha
+Two Sum,https://leetcode.com/problems/two-sum,dsa,Basic,Array | Hashing,1,1,Completed
+Threads and processes,https://example.com/learning/threads,operating-system,,,1,2,Yet to be taken
 ```
 
-`Day` can be a number or a full date with its year. Dates only set the order.
+| Column | What it does |
+|---|---|
+| `Day` | A number, or a full date with its year. Dates only set the order. |
+| `Subject` | Sets the colour and icon. DSA, OOP, operating systems, networks, low-level design, databases and system design have their own. Without this column everything is DSA. |
+| `Sprint` | Groups the days. |
+| `Topics` | Several topics can be split with `\|`. |
+| `Hint` | Shown after 30 minutes on a problem. |
+| A progress column | Any column of values such as "Completed". The app asks which one is yours. Finished items are ticked off without XP. |
+
+Importing again updates the plan and keeps your results.
 
 ## Checks
 

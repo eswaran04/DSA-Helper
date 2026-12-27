@@ -46,6 +46,11 @@ export const problems = pgTable("problems", {
   topic: text("topic"),
   difficulty: text("difficulty"),
   hint: text("hint"),
+  subject: text("subject"),
+  /** Belongs to the plan day, like its label. */
+  sprint: integer("sprint"),
+  /** Finished before it was tracked here. Counts as done, but earns nothing. */
+  doneBefore: boolean("done_before").notNull().default(false),
 }, (t) => [
   index("problems_user_day").on(t.userId, t.day, t.sort),
   // Lets other tables point at a problem together with its owner.

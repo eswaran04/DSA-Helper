@@ -15,11 +15,11 @@ export default async function SettingsPage() {
     user.isOwner ? Promise.all([signupsOpen(db), listPeople(db)]) : null,
   ]);
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Settings</h1>
+    <div className="max-w-3xl space-y-5">
+      <h1 className="title">Settings</h1>
       <section className="card flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold break-words">{user.name ?? "Your account"}</h2>
+          <h2 className="h2 break-words">{user.name ?? "Your account"}</h2>
           <p className="text-sm text-muted break-all">{user.email}</p>
         </div>
         <LogoutButton />
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
       <Reminders publicKey={vapidPublicKey()} endpoints={subs.map((s) => s.endpoint)} />
       <StartDate value={o.startDate} />
       <section className="card">
-        <h2 className="text-lg font-semibold">Your data</h2>
+        <h2 className="h2">Your data</h2>
         <p className="mt-1 text-sm text-muted">Download your plan, results and study time as one JSON file.</p>
         <a href="/api/export" download className="btn btn-quiet mt-3">Download a backup</a>
       </section>

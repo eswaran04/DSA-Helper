@@ -63,9 +63,9 @@ test("import a list", async () => {
   await page.getByLabel("Your list").fill(LIST);
   await expect(page.getByText("Row 4:")).toBeVisible();
   await page.getByRole("button", { name: "Check the list" }).click();
-  await expect(page.getByText("3 new problems")).toBeVisible();
-  await page.getByRole("button", { name: "Import 3 problems" }).click();
-  await expect(page.getByText("0 of 3 problems done")).toBeVisible();
+  await expect(page.getByText("3 new items")).toBeVisible();
+  await page.getByRole("button", { name: "Import 3 items" }).click();
+  await expect(page.getByText("0 of 3 items done")).toBeVisible();
 });
 
 test("start today, run the timer, log a stuck problem", async () => {
@@ -107,7 +107,7 @@ test("a forgotten timer asks for the real minutes", async () => {
   await page.getByRole("button", { name: "Stop timer" }).click();
   await page.getByLabel(/How many minutes did you really study/).fill("45");
   await page.locator("form").getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("45 min today")).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "Minutes towards one hour" })).toHaveAttribute("aria-valuenow", "45");
   await expect(page.getByText("+65 XP today")).toBeVisible();
 });
 
@@ -120,6 +120,17 @@ test("undo, then finish the set and keep going", async () => {
   await expect(page.getByText("+130 XP today")).toBeVisible();
   await page.getByRole("link", { name: "Keep going" }).click();
   await expect(card(page, "3Sum")).toBeVisible();
+});
+
+test("the next day's work can be started while the timer runs", async () => {
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await sql(`update sessions set focus_problem_id = null, focus_started_at = null where ended_at is null and user_id = 1`);
+  await page.reload();
+  await card(page, "3Sum").getByRole("button", { name: "Work on this" }).click();
+  await expect(card(page, "3Sum").getByText("Read it twice.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop timer" }).click();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
 });
 
 test("a timer left on overnight is settled before a new one starts", async () => {
@@ -145,11 +156,11 @@ test("three days later the stuck problem returns and can be beaten", async () =>
   await expect(page.getByText("Welcome back.")).toBeVisible();
   await expect(stat(page, "shown up")).toHaveText("1");
   await logResult(page, "Two Sum", "Solved it alone", 5);
-  await expect(page.getByText("Today you solved it alone.")).toBeVisible();
+  await expect(page.getByText("Today you did it without help.")).toBeVisible();
   // 20 for the attempt, 15 alone, 25 for the comeback, 30 for the first day back.
   await expect(page.getByText("+90 XP today")).toBeVisible();
   await page.goto("/progress");
-  await expect(page.getByText(/^Stuck .* solved alone/)).toBeVisible();
+  await expect(page.getByText(/^Stuck .* without help/)).toBeVisible();
 });
 
 test("importing again keeps results", async () => {
@@ -157,11 +168,43 @@ test("importing again keeps results", async () => {
   await page.getByRole("button", { name: "Import a list" }).click();
   await page.getByLabel("Your list").fill("Day\tProblem\n1\tTwo Sum\n2\tBrand New");
   await page.getByRole("button", { name: "Check the list" }).click();
-  await expect(page.getByText("1 untouched problem will be removed:")).toBeVisible();
-  await page.getByRole("button", { name: "Import 2 problems" }).click();
-  await expect(page.getByText("2 of 3 problems done")).toBeVisible();
+  await expect(page.getByText("1 untouched item will be removed:")).toBeVisible();
+  await page.getByRole("button", { name: "Import 2 items" }).click();
+  await expect(page.getByText("2 of 3 items done")).toBeVisible();
   const backup = await (await laptop.request.get("/api/export")).json();
   expect(backup.attempts).toHaveLength(3);
+});
+
+const SHEET = `Name,Url,Subject,Difficulty,Topics,Sprint,Day,Asha,Ravi
+Threads and processes,https://example.com/learning/threads,operating-system,,,1,1,Completed,Yet to be taken
+What an index does,https://example.com/learning/index,dbms,,,1,2,Yet to be taken,Yet to be taken
+Merge Intervals,https://example.com/practice/merge,dsa,Core,Array | Sorting,2,3,Yet to be taken,Completed`;
+
+test("a shared sheet starts where its owner left off", async () => {
+  await page.goto("/plan");
+  await page.getByRole("button", { name: "Import a list" }).click();
+  await page.getByLabel("Your list").fill(SHEET);
+  await expect(page.getByText("Which column shows your progress?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check the list" })).toBeDisabled();
+  await page.getByRole("group", { name: "Which column shows your progress?" }).getByText("Asha", { exact: true }).click();
+  await expect(page.getByText("1 already done.")).toBeVisible();
+  await page.getByRole("button", { name: "Check the list" }).click();
+  await page.getByRole("button", { name: "Import 3 items" }).click();
+  await expect(page.getByText("3 of 5 items done")).toBeVisible();
+
+  await page.getByRole("button", { name: /^DSA/ }).click();
+  await expect(page.getByRole("link", { name: "Merge Intervals" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "What an index does" })).toHaveCount(0);
+  await page.getByLabel("Search your plan").fill("nothing like this");
+  await expect(page.getByText("Nothing matches")).toBeVisible();
+});
+
+test("a lesson asks whether it was understood", async () => {
+  await page.goto("/");
+  await expect(page.getByText("Sprint 1, Day 2")).toBeVisible();
+  await expect(card(page, "What an index does").getByRole("link", { name: "Open lesson" })).toBeVisible();
+  await logResult(page, "What an index does", "Understood it", 4);
+  await expect(page.getByText("Day 2 is done")).toBeVisible();
 });
 
 for (const [name, width, scheme] of [["phone", 375, "light"], ["phone-dark", 375, "dark"], ["laptop", 1280, "light"]] as const) {

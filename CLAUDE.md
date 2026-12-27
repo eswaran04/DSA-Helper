@@ -2,7 +2,7 @@
 
 # DSA tracker
 
-Habit tracker for daily DSA practice. People log in with Google and each has a private plan. Specs: `docs/superpowers/specs/`.
+Habit tracker for daily interview prep: DSA problems, plus lessons on operating systems, networks, databases and design. People log in with Google and each has a private plan. Specs: `docs/superpowers/specs/`.
 
 ## Commands
 
@@ -19,6 +19,8 @@ Habit tracker for daily DSA practice. People log in with Google and each has a p
 - `src/db/store.ts` holds every query on a person's own data, and `src/db/accounts.ts` holds users, logins and sign-ups. Writes that read first take that person's advisory lock.
 - `src/lib/auth/` handles Google login. `requireUser()` gives the person, `requireOwner()` guards owner tools.
 - `src/app/actions.ts` holds every server action. Each one must check the login and validate its input, because actions are public endpoints.
+- `src/lib/subjects.ts` turns a list's subject into a colour key and tells lessons from problems. `src/lib/stations.ts` groups the plan into the stops of the map.
+- `src/app/globals.css` holds the colours. Put `data-subject` on an element, then use `bg-fill` under white text and `mark` for lines and icons on the page. Use `card` or `glass` for surfaces and `panel` for the coloured one.
 - `src/lib/push/run.ts` handles a scheduled push, one person at a time. `vercel.json` sets the times in UTC, and a repeated call must send nothing.
 
 ## Rules that are easy to break
@@ -27,4 +29,6 @@ Habit tracker for daily DSA practice. People log in with Google and each has a p
 - `drizzle/0001_accounts.sql` is written by hand to keep existing rows. Do not regenerate it.
 - Get today's date only from `studyDate()`. The day runs from 3 am to 3 am India time.
 - `attempts.completed_set` is saved when the result is logged, so later plan edits cannot take XP away.
+- `problems.done_before` marks work finished outside the app. It counts as done but earns no XP and keeps no streak.
+- A shared list can have a progress column per person. Always ask which one is theirs, and never guess.
 - Never delete a problem that has attempts. An import moves it to day 0, shown as "Earlier".
