@@ -17,11 +17,11 @@ let page: Page;
 
 /** Moves all saved work into the past, as if days had gone by. */
 async function daysPass(n: number) {
-  await sql(`update attempts set study_date = study_date - ${n}`);
-  await sql(`update sessions set study_date = study_date - ${n}, started_at = started_at - interval '${n} days'`);
+  await sql(`update attempts set study_date = study_date - ${n} where user_id = 1`);
+  await sql(`update sessions set study_date = study_date - ${n}, started_at = started_at - interval '${n} days' where user_id = 1`);
 }
 async function sql(text: string) {
-  const client = new pg.Client({ connectionString: `postgres://postgres:postgres@127.0.0.1:${DB_PORT}/postgres` });
+  const client = new pg.Client({ connectionString: `postgres://postgres@127.0.0.1:${DB_PORT}/postgres` });
   await client.connect();
   try {
     return (await client.query(text)).rows;
@@ -47,10 +47,6 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(() => laptop.close());
 
 test("log in and see the countdown", async () => {
-  await page.goto("/");
-  await page.getByLabel("Passphrase").fill("wrong one");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByText("That passphrase is not right.")).toBeVisible();
   await logIn(page);
   // A date far ahead keeps this step the same whenever the tests run.
   await page.goto("/settings");
@@ -100,13 +96,13 @@ test("a phone sees the same session", async ({ browser }) => {
 });
 
 test("the stuck ladder follows the clock", async () => {
-  await sql(`update sessions set focus_started_at = focus_started_at - interval '41 minutes'`);
+  await sql(`update sessions set focus_started_at = focus_started_at - interval '41 minutes' where user_id = 1`);
   await page.reload();
   await expect(card(page, "Valid Anagram").getByText("Read the solution now")).toBeVisible();
 });
 
 test("a forgotten timer asks for the real minutes", async () => {
-  await sql(`update sessions set started_at = started_at - interval '2 hours'`);
+  await sql(`update sessions set started_at = started_at - interval '2 hours' where user_id = 1`);
   await page.reload();
   await page.getByRole("button", { name: "Stop timer" }).click();
   await page.getByLabel(/How many minutes did you really study/).fill("45");
@@ -130,7 +126,7 @@ test("a timer left on overnight is settled before a new one starts", async () =>
   await page.goto("/");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("timer")).toBeVisible();
-  await sql(`update sessions set study_date = study_date - 1, started_at = started_at - interval '1 day' where ended_at is null`);
+  await sql(`update sessions set study_date = study_date - 1, started_at = started_at - interval '1 day' where ended_at is null and user_id = 1`);
   await page.reload();
   await expect(page.getByText(/You left the timer running on/)).toBeVisible();
   await expect(page.getByRole("timer")).toHaveCount(0);

@@ -1,10 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { getDb } from "@/db";
 import { PUSH_KINDS, type PushKind } from "@/lib/push/decide";
-import { runPush } from "@/lib/push/run";
+import { runPushForAll } from "@/lib/push/run";
 import { sendPush } from "@/lib/push/send";
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 function allowed(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
@@ -18,5 +18,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
   if (!allowed(request)) return new Response("Unauthorized", { status: 401 });
   const { kind } = await params;
   if (!PUSH_KINDS.includes(kind as PushKind)) return new Response("Not found", { status: 404 });
-  return Response.json(await runPush(await getDb(), kind as PushKind, sendPush));
+  return Response.json(await runPushForAll(await getDb(), kind as PushKind, sendPush));
 }

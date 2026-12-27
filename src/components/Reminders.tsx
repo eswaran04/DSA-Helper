@@ -5,13 +5,20 @@ import { removeSubscription, saveSubscription, sendTest } from "@/app/actions";
 import { plural } from "@/lib/format";
 import { useRun } from "./hooks";
 
-type Status = "checking" | "unsupported" | "install" | "blocked" | "off" | "on";
+type Status = "checking" | "unsupported" | "install" | "blocked" | "ready";
 
 function keyBytes(key: string): Uint8Array<ArrayBuffer> {
   const raw = atob((key + "=".repeat((4 - (key.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(new ArrayBuffer(raw.length));
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
+}
+
+/** This browser's own push address, if it has one. */
+export async function browserEndpoint(): Promise<string | null> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration("/");
+  return (await reg?.pushManager.getSubscription())?.endpoint ?? null;
 }
 
 async function readStatus(): Promise<Status> {
@@ -21,18 +28,26 @@ async function readStatus(): Promise<Status> {
   if (apple && !installed) return "install";
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "unsupported";
   if (Notification.permission === "denied") return "blocked";
-  const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
-  return (await reg.pushManager.getSubscription()) ? "on" : "off";
+  await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+  return "ready";
 }
 
-export function Reminders({ publicKey, devices }: { publicKey: string | null; devices: number }) {
+export function Reminders({ publicKey, endpoints }: { publicKey: string | null; endpoints: string[] }) {
   const { pending, error, run } = useRun();
   const [status, setStatus] = useState<Status>("checking");
+  const [here, setHere] = useState<string | null>(null);
+  // On only when the server holds this browser for this person, since browsers can be shared.
+  const on = here !== null && endpoints.includes(here);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    readStatus().catch((): Status => "unsupported").then((s) => { if (live) setStatus(s); });
+    readStatus().catch((): Status => "unsupported").then(async (s) => {
+      const endpoint = s === "ready" ? await browserEndpoint() : null;
+      if (!live) return;
+      setHere(endpoint);
+      setStatus(s);
+    });
     return () => { live = false; };
   }, []);
 
@@ -40,12 +55,15 @@ export function Reminders({ publicKey, devices }: { publicKey: string | null; de
     setMessage(null);
     // Asked straight from the tap, which iPhone requires.
     const permission = await Notification.requestPermission();
-    if (permission !== "granted") return setStatus(permission === "denied" ? "blocked" : "off");
+    if (permission !== "granted") return setStatus(permission === "denied" ? "blocked" : "ready");
     run(async () => {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey!) });
-      await saveSubscription(JSON.parse(JSON.stringify(sub)));
-      setStatus("on");
+      if (!(await saveSubscription(JSON.parse(JSON.stringify(sub))))) {
+        await sub.unsubscribe();
+        return setMessage("Reminders do not work with this browser yet. Try Chrome, Edge, Firefox or Safari.");
+      }
+      setHere(sub.endpoint);
     });
   };
 
@@ -57,7 +75,7 @@ export function Reminders({ publicKey, devices }: { publicKey: string | null; de
       await sub.unsubscribe();
     }
     setMessage(null);
-    setStatus("off");
+    setHere(null);
   });
 
   return (
@@ -78,7 +96,7 @@ export function Reminders({ publicKey, devices }: { publicKey: string | null; de
                 <li>Open the app from its new icon and come back here.</li>
               </ol>
             </div>
-          ) : status === "off" ? <button className="btn btn-main" disabled={pending} onClick={turnOn}>Turn on for this device</button>
+          ) : !on ? <button className="btn btn-main" disabled={pending} onClick={turnOn}>Turn on for this device</button>
           : (
             <div className="flex flex-wrap items-center gap-3">
               <button className="btn btn-quiet" disabled={pending} onClick={() => run(async () => {
@@ -91,7 +109,7 @@ export function Reminders({ publicKey, devices }: { publicKey: string | null; de
       </div>
       {message && <p role="status" className="mt-3 text-sm">{message}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
-      {devices > 0 && <p className="mt-3 text-sm text-muted">On for {plural(devices, "device")}.</p>}
+      {endpoints.length > 0 && <p className="mt-3 text-sm text-muted">On for {plural(endpoints.length, "device")}.</p>}
     </section>
   );
 }
