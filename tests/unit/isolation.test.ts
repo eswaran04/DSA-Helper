@@ -7,7 +7,7 @@ import { emptyDb } from "./testDb";
 const A = 1, B = 2;
 const T = new Date("2027-01-01T19:00:00+05:30");
 const row = (day: number, title: string): ImportRow =>
-  ({ day, dayLabel: `Day ${day}`, sort: 0, title, link: `https://x.com/${title}`, topic: null, difficulty: null, hint: null });
+  ({ day, dayLabel: `Day ${day}`, sort: 0, title, link: `https://x.com/${title}`, topic: null, difficulty: null, hint: null, subject: null, sprint: null, doneBefore: null });
 let db: Db;
 let a: Record<string, number>;
 let before: string;
@@ -37,7 +37,7 @@ describe("a second person", () => {
   it("cannot log, undo, edit or delete the first person's problems", async () => {
     expect(await log(B, a.Z)).toBe(false);
     await store.undoAttempt(db, B, a.X, T);
-    await store.saveProblem(db, B, a.Z, { title: "Hacked", day: 9, link: null, topic: null, difficulty: null, hint: null });
+    await store.saveProblem(db, B, a.Z, { title: "Hacked", day: 9, link: null, topic: null, difficulty: null, hint: null, doneBefore: false });
     expect(await store.deleteProblem(db, B, a.Z)).toBe(false);
     await store.startSession(db, B, a.Z, T);
     expect((await store.loadAll(db, B)).active?.focusProblemId ?? null).toBeNull();

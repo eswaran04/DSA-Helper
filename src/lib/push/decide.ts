@@ -35,7 +35,7 @@ export function decide(kind: PushKind, c: PushContext): PushMessage | null {
   if (kind === "risk") {
     if (c.slot === "night") return null;
     return c.streak > 0
-      ? { title: `Your ${c.streak}-day streak is still open`, body: "10 minutes or 1 problem keeps it." }
+      ? { title: `Your ${c.streak}-day streak is still open`, body: "10 minutes or 1 item keeps it." }
       : { title: "10 minutes is enough today", body: `You have shown up on ${c.totalDays} ${c.totalDays === 1 ? "day" : "days"} so far. ${next}` };
   }
   if (c.slot !== kind) return null;

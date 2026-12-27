@@ -80,7 +80,7 @@ export function Reminders({ publicKey, endpoints }: { publicKey: string | null; 
 
   return (
     <section className="card">
-      <h2 className="text-lg font-semibold">Reminders</h2>
+      <h2 className="h2">Reminders</h2>
       <p className="mt-1 text-sm text-muted">Around 7 am: pick your time. About 15 minutes before that time: a nudge. Around 9 pm: a warning, only if today is still open. Once today counts, it stays quiet.</p>
       <div className="mt-4">
         {!publicKey ? <p>Reminders need the VAPID keys to be set on the server.</p>

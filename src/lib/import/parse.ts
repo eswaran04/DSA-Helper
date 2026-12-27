@@ -1,7 +1,7 @@
 import Papa from "papaparse";
 import { linkKey, titleKey } from "./keys";
 
-export const FIELDS = ["day", "problem", "link", "topic", "difficulty", "hint"] as const;
+export const FIELDS = ["day", "problem", "link", "topic", "difficulty", "hint", "subject", "sprint", "done"] as const;
 export type Field = (typeof FIELDS)[number];
 /** Column index for each field that was matched. */
 export type Mapping = Partial<Record<Field, number>>;
@@ -15,6 +15,10 @@ export interface ImportRow {
   topic: string | null;
   difficulty: string | null;
   hint: string | null;
+  subject: string | null;
+  sprint: number | null;
+  /** Null when the list does not say. */
+  doneBefore: boolean | null;
 }
 
 export interface RowNote {
@@ -36,6 +40,9 @@ const NAMES: Record<Field, string[]> = {
   topic: ["topic", "topics", "pattern", "category", "tag", "tags", "section"],
   difficulty: ["difficulty", "level"],
   hint: ["hint", "hints"],
+  subject: ["subject", "course"],
+  sprint: ["sprint", "week", "phase"],
+  done: ["done", "completed", "iscompleted"],
 };
 
 export function parseTable(text: string): { headers: string[]; rows: string[][] } {
@@ -59,6 +66,20 @@ export function guessMapping(headers: string[]): Mapping {
     }
   }
   return mapping;
+}
+
+const DONE = new Set(["completed", "done", "yes", "true", "✓"]);
+const isDone = (value: string) => DONE.has(value.trim().toLowerCase());
+
+/**
+ * Columns that look like someone's progress. A shared sheet has one per person,
+ * named after them, so the app asks which one is yours.
+ */
+export function progressColumns(table: { headers: string[]; rows: string[][] }): number[] {
+  return table.headers.map((_, i) => i).filter((i) => {
+    const values = new Set(table.rows.map((r) => (r[i] ?? "").trim().toLowerCase()).filter(Boolean));
+    return values.size > 0 && values.size <= 5 && [...values].some((v) => DONE.has(v));
+  });
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -128,6 +149,9 @@ export function buildRows(table: string[][], mapping: Mapping): ParsedRows {
       data: {
         title, link: link || null, topic: cell("topic") || null,
         difficulty: cell("difficulty") || null, hint: cell("hint") || null,
+        subject: cell("subject") || null,
+        sprint: Number(/\d{1,4}/.exec(cell("sprint"))?.[0] ?? 0) || null,
+        doneBefore: mapping.done === undefined ? null : isDone(cell("done")),
       },
     });
   });

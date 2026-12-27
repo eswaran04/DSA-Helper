@@ -12,7 +12,7 @@ export interface HeatDay {
 const CELL = 11;
 const STEP = 13;
 const FILL: Record<HeatDay["state"], string> = {
-  full: "fill-pine", kept: "fill-pine opacity-50", frozen: "fill-ice", missed: "fill-line", open: "fill-surface stroke-marigold",
+  full: "fill-gold", kept: "fill-gold opacity-45", frozen: "fill-ice", missed: "fill-line", open: "fill-surface stroke-gold",
   none: "fill-line opacity-50", future: "fill-line opacity-50",
 };
 
@@ -99,8 +99,8 @@ export function ConfidenceLine({ points }: { points: WeekPoint[] }) {
         <text x={x(0)} y={H - 6} textAnchor={points.length === 1 ? "middle" : "start"} className="fill-muted text-[13px]">{points[0].label}</text>
         {last > 0 && <text x={x(last)} y={H - 6} textAnchor="end" className="fill-muted text-[13px]">{points[last].label}</text>}
         {at !== null && <line x1={x(at)} x2={x(at)} y1={T} y2={H - B} className="stroke-muted" />}
-        <polyline points={points.map((q, i) => `${x(i)},${y(q.value)}`).join(" ")} className="fill-none stroke-pine" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-        {[...new Set([last, ...(at === null ? [] : [at])])].map((i) => <circle key={i} cx={x(i)} cy={y(points[i].value)} r="5" className="fill-pine stroke-surface" strokeWidth="2" />)}
+        <polyline points={points.map((q, i) => `${x(i)},${y(q.value)}`).join(" ")} className="fill-none stroke-mark" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {[...new Set([last, ...(at === null ? [] : [at])])].map((i) => <circle key={i} cx={x(i)} cy={y(points[i].value)} r="5" className="fill-mark stroke-surface" strokeWidth="2" />)}
         <text x={x(last) + 10} y={y(points[last].value) + 5} className="fill-ink text-[14px] font-semibold">{points[last].value.toFixed(1)}</text>
       </svg>
       <p className="mt-1 min-h-5 text-sm text-muted">{p ? `Week of ${p.label}: ${p.value.toFixed(1)} from ${p.count} ${p.count === 1 ? "result" : "results"}` : "Point at or tap the line to see a week."}</p>

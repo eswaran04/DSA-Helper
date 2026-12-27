@@ -12,7 +12,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (token ? { v
 vi.mock("@/db", () => ({ getDb: async () => db }));
 const actions = await import("@/app/actions");
 
-const row = { title: "Mine", day: 1, dayLabel: "1", sort: 0, link: null, topic: null, difficulty: null, hint: null };
+const row = { title: "Mine", day: 1, dayLabel: "1", sort: 0, link: null, topic: null, difficulty: null, hint: null, subject: null, sprint: null, doneBefore: null };
 beforeEach(async () => { db = await emptyDb(); token = undefined; });
 
 describe("actions called directly", () => {
@@ -20,7 +20,7 @@ describe("actions called directly", () => {
     const calls: { [K in keyof typeof actions]: Parameters<(typeof actions)[K]> } = {
       logout: [null], startStudy: [null], stopStudy: [null], undoResult: [1], pickSlot: ["evening"], checkImport: [[row]], saveImport: [[row]],
       logResult: [{ problemId: 1, outcome: "alone", confidence: 3, note: "" }],
-      saveProblem: [null, { title: "Mine", day: 1, link: "", topic: "", difficulty: null, hint: "" }],
+      saveProblem: [null, { title: "Mine", day: 1, link: "", topic: "", difficulty: null, hint: "", doneBefore: false }],
       deleteProblem: [1], swapDays: [1, 2], setStartDate: ["2027-01-01"], removeSubscription: ["https://push/two"], sendTest: [],
       saveSubscription: [{ endpoint: "https://fcm.googleapis.com/two", keys: { p256dh: "a", auth: "b" } }],
       setSignups: [true], setBlocked: [2, true],

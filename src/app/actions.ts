@@ -95,6 +95,7 @@ const importRows = z.array(z.object({
   sort: z.number().int().min(0),
   title: z.string().trim().min(1).max(300),
   link, topic: optional(100), difficulty: optional(40), hint: optional(1000),
+  subject: optional(60), sprint: z.number().int().min(1).max(9999).nullable(), doneBefore: z.boolean().nullable(),
 })).min(1).max(3000);
 
 export type ImportRows = z.input<typeof importRows>;
@@ -120,6 +121,7 @@ const problemEdit = z.object({
   title: z.string().trim().min(1, "Give the problem a name.").max(300),
   day: z.number({ error: "The day must be a number." }).int().min(1, "The day must be 1 or more.").max(5000),
   link, topic: optional(100), difficulty: optional(40), hint: optional(1000),
+  doneBefore: z.boolean(),
 });
 
 export async function saveProblem(problemId: number | null, edit: z.input<typeof problemEdit>): Promise<string | null> {

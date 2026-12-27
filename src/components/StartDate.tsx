@@ -17,7 +17,7 @@ export function StartDate({ value }: { value: string }) {
         else setSaved(true);
       });
     }}>
-      <label htmlFor="start" className="text-lg font-semibold font-display">Start date</label>
+      <label htmlFor="start" className="h2">Start date</label>
       <p className="mt-1 text-sm text-muted">Studying and reminders begin on this day. Changing it never removes progress.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <input id="start" type="date" required className="field max-w-48" value={date} onChange={(e) => { setDate(e.target.value); setSaved(false); }} />

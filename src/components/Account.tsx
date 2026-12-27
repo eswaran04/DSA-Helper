@@ -27,14 +27,14 @@ export function People({ open, people }: { open: boolean; people: Person[] }) {
   const { pending, error, run } = useRun();
   return (
     <section className="card">
-      <h2 className="text-lg font-semibold">People</h2>
+      <h2 className="h2">People</h2>
       <label className="mt-3 flex min-h-11 cursor-pointer items-center justify-between gap-4">
         <span>
           <span className="font-medium">Allow new sign-ups</span>
           <span className="block text-sm text-muted">{open ? "Anyone with the link and a Google account can join." : "Only people listed here can log in."}</span>
         </span>
         <input type="checkbox" role="switch" checked={open} disabled={pending} onChange={(e) => { const next = e.target.checked; run(() => setSignups(next)); }}
-          className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-muted transition-colors before:absolute before:left-1 before:top-1 before:size-5 before:rounded-full before:bg-surface before:transition-transform checked:bg-pine checked:before:translate-x-5" />
+          className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-muted transition-colors before:absolute before:left-1 before:top-1 before:size-5 before:rounded-full before:bg-surface before:transition-transform checked:bg-mark checked:before:translate-x-5" />
       </label>
       <ul className="mt-3 divide-y divide-line border-t border-line">
         {people.map((p) => (

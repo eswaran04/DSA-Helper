@@ -13,7 +13,7 @@ beforeEach(async () => {
 
 const ist = (s: string) => new Date(`${s}+05:30`);
 const row = (day: number, title: string): ImportRow =>
-  ({ day, dayLabel: `Day ${day}`, sort: 0, title, link: null, topic: null, difficulty: null, hint: null });
+  ({ day, dayLabel: `Day ${day}`, sort: 0, title, link: null, topic: null, difficulty: null, hint: null, subject: null, sprint: null, doneBefore: null });
 const T = ist("2027-01-01T19:00:00");
 const log = (problemId: number, now = T, outcome: "alone" | "hint" | "stuck" = "alone") =>
   store.logAttempt(db, ME, { problemId, outcome, confidence: 3, note: null }, now);

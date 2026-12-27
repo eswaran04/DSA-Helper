@@ -5,6 +5,8 @@ export interface PlanProblem {
   /** Place in the plan, not a calendar date. */
   day: number;
   sort: number;
+  /** Finished before it was tracked here. */
+  doneBefore?: boolean;
 }
 
 export type TodayState = "empty" | "active" | "setDone" | "allDone";
@@ -27,7 +29,7 @@ export function todayView<P extends PlanProblem>(
   if (problems.length === 0) return { state: "empty", day: null, problems: [] };
 
   const ordered = [...problems].sort(inPlanOrder);
-  const attempted = new Set(attempts.map((a) => a.problemId));
+  const attempted = new Set([...attempts.map((a) => a.problemId), ...problems.filter((p) => p.doneBefore).map((p) => p.id)]);
   const doneToday = new Set(attempts.filter((a) => a.studyDate === today).map((a) => a.problemId));
   const finishedToday = new Set(
     attempts.filter((a) => a.studyDate === today && a.completedSet).map((a) => a.problemId),

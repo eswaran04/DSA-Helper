@@ -8,12 +8,12 @@ export function SlotPicker({ slot, hasReminders }: { slot: Slot | null; hasRemin
   const { pending, error, run } = useRun();
   return (
     <section className="card">
-      <h2 className="text-lg font-semibold">{slot ? `You planned ${SLOTS.find((s) => s.id === slot)!.label}` : "Not now? Pick a time"}</h2>
+      <h2 className="h2">{slot ? `You planned ${SLOTS.find((s) => s.id === slot)!.label}` : "Not now? Pick a time"}</h2>
       <p className="mt-1 text-sm text-muted">{hasReminders ? "You get a reminder about 15 minutes before." : "Turn on reminders in Settings to get a nudge before it."}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 grid grid-cols-3 gap-2">
         {SLOTS.map((s) => (
           <button key={s.id} aria-pressed={slot === s.id} disabled={pending} onClick={() => run(() => pickSlot(s.id))}
-            className={`btn border ${slot === s.id ? "border-pine bg-pine-soft" : "border-line bg-surface hover:bg-bg"}`}>
+            className={`btn border px-2 ${slot === s.id ? "border-mark bg-mark-soft" : "border-line bg-(--glass) hover:bg-(--glass-strong)"}`}>
             {s.label}
           </button>
         ))}

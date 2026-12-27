@@ -3,11 +3,13 @@
 import { useMemo, useState } from "react";
 import { checkImport, saveImport } from "@/app/actions";
 import { plural } from "@/lib/format";
-import { buildRows, FIELDS, guessMapping, parseTable, type Field, type Mapping, type RowNote } from "@/lib/import/parse";
+import { buildRows, FIELDS, guessMapping, parseTable, progressColumns, type Field, type Mapping, type RowNote } from "@/lib/import/parse";
+import { subjectOf } from "@/lib/subjects";
 import { useRun } from "./hooks";
 
 const FIELD_NAME: Record<Field, string> = {
-  day: "Day", problem: "Problem", link: "Link", topic: "Topic", difficulty: "Difficulty", hint: "Hint",
+  day: "Day", problem: "Name", link: "Link", topic: "Topic", difficulty: "Difficulty", hint: "Hint",
+  subject: "Subject", sprint: "Sprint", done: "Already done",
 };
 
 type Check = Extract<Awaited<ReturnType<typeof checkImport>>, { ok: true }>;
@@ -15,7 +17,7 @@ type Check = Extract<Awaited<ReturnType<typeof checkImport>>, { ok: true }>;
 function Notes({ title, notes }: { title: string; notes: RowNote[] }) {
   if (notes.length === 0) return null;
   return (
-    <details className="rounded-xl bg-marigold-soft p-3 text-sm" open={notes.length <= 5}>
+    <details className="rounded-xl bg-gold-soft p-3 text-sm" open={notes.length <= 5}>
       <summary className="cursor-pointer font-medium">{title}</summary>
       <ul className="mt-2 max-h-52 space-y-1 overflow-auto">
         {notes.map((n) => <li key={`${n.row}-${n.message}`}>Row {n.row}: {n.message}</li>)}
@@ -29,6 +31,7 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<Mapping | null>(null);
+  const [noneMine, setNoneMine] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -36,11 +39,16 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
   const mapping = useMemo(() => picked ?? (table ? guessMapping(table.headers) : {}), [picked, table]);
   const ready = mapping.day !== undefined && mapping.problem !== undefined;
   const parsed = useMemo(() => (table && ready ? buildRows(table.rows, mapping) : null), [table, ready, mapping]);
+  // A shared sheet has a progress column per person. Only its owner can say which is theirs.
+  const people = useMemo(() => (table ? progressColumns(table) : []), [table]);
+  const mustChoose = people.length > 0 && mapping.done === undefined && !noneMine;
+  const before = parsed?.rows.filter((r) => r.doneBefore).length ?? 0;
   const dayCount = parsed ? new Set(parsed.rows.map((r) => r.day)).size : 0;
 
   const change = (value: string) => {
     setText(value);
     setPicked(null);
+    setNoneMine(false);
     setCheck(null);
     setSaved(null);
   };
@@ -49,7 +57,7 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
     return (
       <div>
         <button className="btn btn-quiet" onClick={() => setOpen(true)}>Import a list</button>
-        {saved && <p role="status" className="mt-3 rounded-xl bg-pine-soft p-3">{saved}</p>}
+        {saved && <p role="status" className="mt-3 rounded-2xl bg-mark-soft p-4">{saved}</p>}
       </div>
     );
   }
@@ -57,21 +65,21 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
   return (
     <section className="card space-y-4">
       <div>
-        <h2 className="text-lg font-semibold">Import a list</h2>
-        <p className="mt-1 text-sm text-muted">Copy the rows from your spreadsheet, header row included, and paste them here. Only Day and Problem are needed. Days can be numbers or dates.</p>
+        <h2 className="h2">Import a list</h2>
+        <p className="mt-1 text-sm text-muted">Copy the rows from your spreadsheet, header row included, and paste them here. Only the day and the name are needed. Days can be numbers or dates.</p>
       </div>
       <div>
         <label htmlFor="paste" className="label">Your list</label>
         <textarea id="paste" className="field font-mono text-sm" rows={6} value={text} onChange={(e) => change(e.target.value)}
           placeholder={"Day,Problem,Link,Topic,Difficulty\n1,Two Sum,https://leetcode.com/problems/two-sum,Arrays,Easy"} />
-        <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center text-sm underline underline-offset-4 has-focus-visible:outline-2 has-focus-visible:outline-pine">
+        <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center text-sm underline underline-offset-4 has-focus-visible:outline-2 has-focus-visible:outline-mark">
           Or choose a CSV file
           <input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={async (e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
             if (!file) return;
             if (/\.(xlsx?|numbers|pdf)$/i.test(file.name)) return setError("Save the sheet as CSV first, or copy and paste its rows.");
-            if (file.size > 1_000_000) return setError("That file is over 1 MB. Check that it is your problem list.");
+            if (file.size > 1_000_000) return setError("That file is over 1 MB. Check that it is your list.");
             setError(null);
             change(await file.text());
           }} />
@@ -79,9 +87,9 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
       </div>
 
       {table && (
-        <fieldset>
-          <legend className="label">Match your columns</legend>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <details open={!ready || undefined}>
+          <summary className="cursor-pointer py-2 text-sm font-semibold">Check how your columns were matched</summary>
+          <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {FIELDS.map((f) => (
               <label key={f} className="text-sm">
                 <span className="text-muted">{FIELD_NAME[f]}{f === "day" || f === "problem" ? " (needed)" : ""}</span>
@@ -96,23 +104,42 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
             ))}
           </div>
           {!ready && <p className="mt-2 text-sm text-danger">Choose which columns hold the day and the problem name. The first row must be the headers.</p>}
+        </details>
+      )}
+
+      {parsed && people.length > 0 && (
+        <fieldset className="rounded-2xl bg-mark-soft p-4">
+          <legend className="float-left mb-1 w-full font-bold">Which column shows your progress?</legend>
+          <p className="clear-both text-sm">What you already finished is ticked off, without XP, so the plan starts where you are.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {[...people, null].map((i) => (
+              <label key={i ?? "none"} className="btn btn-quiet has-checked:bg-ink has-checked:text-surface has-focus-visible:outline-3 has-focus-visible:outline-mark">
+                <input type="radio" name="mine" className="sr-only" checked={i === null ? noneMine : mapping.done === i} onChange={() => {
+                  setCheck(null);
+                  setNoneMine(i === null);
+                  setPicked({ ...mapping, done: i ?? undefined });
+                }} />
+                {i === null ? "None of these" : table!.headers[i] || `Column ${i + 1}`}
+              </label>
+            ))}
+          </div>
         </fieldset>
       )}
 
       {parsed && (
         <div className="space-y-3">
-          <p><strong>{plural(parsed.rows.length, "problem")}</strong> across <strong>{plural(dayCount, "day")}</strong> ready to import.</p>
+          <p><strong>{plural(parsed.rows.length, "item")}</strong> across <strong>{plural(dayCount, "day")}</strong> ready to import.{before > 0 && ` ${before} already done.`}</p>
           <Notes title={`${plural(parsed.errors.length, "row")} will be left out`} notes={parsed.errors} />
           <Notes title={`${plural(parsed.repeats.length, "repeat")} skipped, since reviews bring problems back for you`} notes={parsed.repeats} />
           {parsed.rows.length > 0 && (
             <div className="overflow-x-auto rounded-xl border border-line">
               <table className="w-full text-left text-sm">
-                <thead className="text-muted"><tr>{["Day", "Problem", "Topic", "Difficulty"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+                <thead className="text-muted"><tr>{["Day", "Name", "Subject", "Difficulty"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
                 <tbody>
                   {parsed.rows.slice(0, 6).map((r) => (
                     <tr key={r.sort} className="border-t border-line">
                       <td className="whitespace-nowrap px-3 py-2">{r.dayLabel}</td><td className="px-3 py-2">{r.title}</td>
-                      <td className="px-3 py-2">{r.topic}</td><td className="px-3 py-2">{r.difficulty}</td>
+                      <td className="px-3 py-2">{subjectOf(r.subject).short}</td><td className="px-3 py-2">{r.difficulty}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -124,11 +151,11 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
       )}
 
       {check && (
-        <div className="rounded-xl bg-pine-soft p-4 text-sm" role="status">
-          <p>{plural(check.add, "new problem")}, {check.update} matched to what you have.</p>
-          {check.archive > 0 && <p className="mt-1">{plural(check.archive, "problem")} you worked on {check.archive === 1 ? "is" : "are"} not in this list. The results stay in your history.</p>}
+        <div className="rounded-2xl bg-mark-soft p-4 text-sm" role="status">
+          <p>{plural(check.add, "new item")}, {check.update} matched to what you have.</p>
+          {check.archive > 0 && <p className="mt-1">{plural(check.archive, "item")} you finished {check.archive === 1 ? "is" : "are"} not in this list. The results stay in your history.</p>}
           {check.remove.length > 0 && (
-            <p className="mt-1"><strong>{plural(check.remove.length, "untouched problem")} will be removed:</strong> {check.remove.slice(0, 5).join(", ")}{check.remove.length > 5 ? ` and ${check.remove.length - 5} more` : ""}.</p>
+            <p className="mt-1"><strong>{plural(check.remove.length, "untouched item")} will be removed:</strong> {check.remove.slice(0, 5).join(", ")}{check.remove.length > 5 ? ` and ${check.remove.length - 5} more` : ""}.</p>
           )}
         </div>
       )}
@@ -141,10 +168,10 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
             await saveImport(parsed!.rows);
             change("");
             setOpen(false);
-            setSaved(`Imported ${plural(n, "problem")}.`);
-          })}>Import {plural(parsed!.rows.length, "problem")}</button>
+            setSaved(`Imported ${plural(n, "item")}.`);
+          })}>Import {plural(parsed!.rows.length, "item")}</button>
         ) : (
-          <button className="btn btn-main" disabled={pending || !parsed?.rows.length} onClick={() => run(async () => {
+          <button className="btn btn-main" disabled={pending || !parsed?.rows.length || mustChoose} onClick={() => run(async () => {
             const r = await checkImport(parsed!.rows);
             if (r.ok) setCheck(r);
             else setError(r.message);

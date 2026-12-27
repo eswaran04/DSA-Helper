@@ -40,7 +40,7 @@ export function TimerCard({ startedAt, serverNow, savedMinutes, firstProblemId, 
     });
 
   const askForm = (question: string, max: number) => (
-    <form className="mt-4 rounded-xl bg-marigold-soft p-4" onSubmit={(e) => { e.preventDefault(); stop(Number(real)); }}>
+    <form className="mt-4 w-full rounded-2xl bg-surface p-4 text-ink" onSubmit={(e) => { e.preventDefault(); stop(Number(real)); }}>
       <label htmlFor="real" className="label">{question} How many minutes did you really study?</label>
       <div className="flex gap-2">
         <input id="real" className="field max-w-28" type="number" inputMode="numeric" min={0} max={Math.min(max, 1440)} required value={real} onChange={(e) => setReal(e.target.value)} />
@@ -48,47 +48,49 @@ export function TimerCard({ startedAt, serverNow, savedMinutes, firstProblemId, 
       </div>
     </form>
   );
-  const problem = error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>;
+  const problem = error && <p role="alert" className="mt-3 text-sm font-medium">{error}</p>;
 
   if (staleDate) {
     return (
-      <section className="card" aria-label="Study timer">
-        <h2 className="text-lg font-semibold">First, settle the last session</h2>
+      <section aria-label="Study timer" className="lg:w-72">
+        <h2 className="h2 mb-3">First, settle the last session</h2>
         {askForm(`You left the timer running on ${shortDate(staleDate)}.`, Math.floor(elapsed / 60_000))}
         {problem}
       </section>
     );
   }
 
+  const share = Math.min(1, total / 60);
+  const around = 2 * Math.PI * 88;
   return (
-    <section className="card" aria-label="Study timer">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          {running ? (
-            <p className="font-display text-5xl font-semibold tabular-nums" role="timer">{clock(elapsed)}</p>
-          ) : (
-            <p className="font-display text-2xl font-semibold">{total > 0 ? `${duration(total)} today` : kept ? "Today counts" : "10 minutes is enough to start"}</p>
-          )}
-          <p className="mt-1 text-sm text-muted">
-            {total >= 60 ? (running ? "Your hour is done. Stop the timer to save it." : "Your hour is done.")
-              : kept ? `${60 - total} min to a full hour. Today already counts.`
-              : total < 10 ? `${10 - total} more min keeps your streak.`
-              : "That is enough for today. Stop the timer to save it, or carry on to the full hour."}
-          </p>
+    <section aria-label="Study timer" className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 lg:block lg:w-56 lg:text-center">
+      <div className="relative size-32 lg:mx-auto lg:size-52" role="progressbar" aria-label="Minutes towards one hour" aria-valuemin={0} aria-valuemax={60} aria-valuenow={Math.min(60, total)}>
+        <svg viewBox="0 0 200 200" className="size-full -rotate-90" aria-hidden="true">
+          <circle cx="100" cy="100" r="88" className="fill-none stroke-black/20" strokeWidth="12" />
+          {share > 0 && <circle cx="100" cy="100" r="88" className="fill-none stroke-white transition-[stroke-dashoffset] duration-700" strokeWidth="12" strokeLinecap="round" strokeDasharray={around} strokeDashoffset={around * (1 - share)} />}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          {running ? <p className="text-2xl font-extrabold tracking-tight tabular-nums lg:text-4xl" role="timer">{clock(elapsed)}</p> : <p className="text-4xl leading-none lg:text-6xl font-extrabold tracking-tight tabular-nums">{total}</p>}
+          <p className="mt-1 text-sm font-medium">{running ? "studying" : "of 60 min"}</p>
         </div>
-        {running ? (
-          <button className="btn btn-quiet" disabled={pending} onClick={() => stop(null)}>Stop timer</button>
-        ) : (
-          <button className="btn btn-main min-w-40 text-lg" disabled={pending} onClick={() => run(() => startStudy(firstProblemId))}>
-            {total > 0 ? "Continue" : "Start"}
-          </button>
-        )}
       </div>
-      <div className="mt-4 h-2 overflow-hidden rounded-full bg-pine-soft" role="progressbar" aria-label="Minutes towards one hour" aria-valuemin={0} aria-valuemax={60} aria-valuenow={Math.min(60, total)}>
-        <div className="h-full rounded-full bg-pine" style={{ width: `${Math.min(100, (total / 60) * 100)}%` }} />
+      <div>
+      {running ? (
+        <button className="btn btn-white w-full lg:mt-4 lg:w-44" disabled={pending} onClick={() => stop(null)}>Stop timer</button>
+      ) : (
+        <button className="btn btn-white w-full text-lg lg:mt-4 lg:w-44" disabled={pending} onClick={() => run(() => startStudy(firstProblemId))}>{total > 0 ? "Continue" : "Start"}</button>
+      )}
+      <p className="mt-3 text-sm font-medium">
+        {total >= 60 ? (running ? "Your hour is done. Stop the timer to save it." : "Your hour is done.")
+          : kept ? `Today counts. ${60 - total} min to a full hour.`
+          : total < 10 ? (total === 0 ? "10 minutes is enough to keep your streak." : `${10 - total} more min keeps your streak.`)
+          : "That is enough for today. Stop to save it, or carry on to the full hour."}
+      </p>
       </div>
-      {ask !== null && running && askForm(`The timer ran for ${duration(ask)}.`, ask)}
-      {problem}
+      <div className="col-span-full">
+        {ask !== null && running && askForm(`The timer ran for ${duration(ask)}.`, ask)}
+        {problem}
+      </div>
     </section>
   );
 }

@@ -7,10 +7,10 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireUser();
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-28 pt-4 sm:pb-12 sm:pt-6">
+    <div className="md:pl-64">
       <RefreshOnReturn />
       <Nav />
-      <main>{children}</main>
+      <main className="mx-auto max-w-6xl px-4 pb-32 pt-6 sm:px-6 md:pb-16 lg:px-10 lg:pt-10">{children}</main>
     </div>
   );
 }
