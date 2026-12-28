@@ -41,4 +41,7 @@ test("another address of the site sends people to the main one first", async ({ 
   const r = await request.get("http://127.0.0.1:3123/api/auth/google", { maxRedirects: 0 });
   expect(r.headers().location).toBe("http://localhost:3123/api/auth/google");
   expect(r.headers()["set-cookie"]).toBeUndefined();
+  const app = `?app=${"a".repeat(43)}`;
+  const fromApp = await request.get(`http://127.0.0.1:3123/api/auth/google${app}`, { maxRedirects: 0 });
+  expect(fromApp.headers().location).toBe(`http://localhost:3123/api/auth/google${app}`);
 });

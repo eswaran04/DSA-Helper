@@ -67,6 +67,15 @@ Threads and processes,https://example.com/learning/threads,operating-system,,,1,
 
 Importing again updates the plan and keeps your results.
 
+## iPhone app
+
+People log in to the iPhone app with the same Google account. It needs no settings of its own.
+
+1. The app opens `/api/auth/google?app=<challenge>`, where the challenge is the base64url SHA-256 of a random verifier it keeps.
+2. After Google, the site returns to `dsareminder://login?code=…`, or `?problem=…` if the login failed.
+3. The app sends the code and verifier to `POST /api/auth/app` within a minute and gets a token. `DELETE` logs it out.
+4. `GET /api/status` with `Authorization: Bearer <token>` says whether today's whole set is done and what is left.
+
 ## Checks
 
 ```bash

@@ -38,6 +38,11 @@ async function logResult(p: Page, title: string, outcome: string, confidence: nu
   await c.getByRole("button", { name: "Save result" }).click();
   await expect(c.getByText("Done", { exact: true })).toBeVisible();
 }
+/** What the iPhone app would be told, using this browser's login. */
+async function phoneStatus() {
+  const token = (await laptop.cookies()).find((c) => c.name === "tracker_session")!.value;
+  return (await laptop.request.get("/api/status", { headers: { authorization: `Bearer ${token}` } })).json();
+}
 const stat = (p: Page, label: string) => p.locator("dl > div").filter({ hasText: label }).locator("dd");
 
 test.beforeAll(async ({ browser }) => {
@@ -76,6 +81,7 @@ test("start today, run the timer, log a stuck problem", async () => {
 
   await page.goto("/");
   await expect(stat(page, "day streak")).toHaveText("0");
+  expect(await phoneStatus()).toMatchObject({ state: "pending", blocked: true, problems: [{ title: "Two Sum", done: false }, { title: "Valid Anagram", done: false }] });
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.getByRole("timer")).toBeVisible();
   await expect(card(page, "Two Sum").getByText("Read it twice.")).toBeVisible();
@@ -120,6 +126,10 @@ test("undo, then finish the set and keep going", async () => {
   await expect(page.getByText("+130 XP today")).toBeVisible();
   await page.getByRole("link", { name: "Keep going" }).click();
   await expect(card(page, "3Sum")).toBeVisible();
+});
+
+test("the phone status follows the finished set", async () => {
+  expect(await phoneStatus()).toMatchObject({ state: "done", blocked: false, studyDate: studyDate() });
 });
 
 test("the next day's work can be started while the timer runs", async () => {
