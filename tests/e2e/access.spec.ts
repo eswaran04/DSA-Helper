@@ -17,3 +17,8 @@ test("the scheduled push route answers with the secret", async ({ request }) => 
   expect((await request.get("/api/cron/afternoon", { headers })).status()).toBe(200);
   expect((await request.get("/api/cron/nonsense", { headers })).status()).toBe(404);
 });
+
+test("the phone status route needs a login", async ({ request }) => {
+  expect((await request.get("/api/status")).status()).toBe(401);
+  expect((await request.get("/api/status", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
+});

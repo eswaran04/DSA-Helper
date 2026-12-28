@@ -9,6 +9,8 @@ export interface Trip {
   state: string;
   nonce: string;
   verifier: string;
+  /** Set when the iPhone app started this login. */
+  app?: string;
 }
 
 let known: { key: string; client: Promise<oidc.Configuration> } | undefined;
