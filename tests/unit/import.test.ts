@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mergePlan } from "@/lib/import/merge";
-import { buildRows, guessMapping, parseTable } from "@/lib/import/parse";
+import { buildRows, guessMapping, parseTable, suggestName } from "@/lib/import/parse";
 
 const read = (text: string) => {
   const t = parseTable(text);
@@ -53,7 +53,8 @@ describe("parsing", () => {
 
 describe("mergePlan", () => {
   const rows = read("day,problem,link\n1,Two Sum,https://leetcode.com/problems/two-sum\n2,Valid Anagram,").rows;
-  const ex = (id: number, title: string, link: string | null, attempted: boolean) => ({ id, title, link, attempted });
+  const ex = (id: number, title: string, link: string | null, attempted: boolean, where: "here" | "elsewhere" | "both" | "nowhere" = "here") =>
+    ({ id, title, link, attempted, here: where === "here" || where === "both", elsewhere: where === "elsewhere" || where === "both" });
 
   it("adds everything to an empty plan", () => {
     const m = mergePlan([], rows);
@@ -75,5 +76,40 @@ describe("mergePlan", () => {
     const m = mergePlan([ex(1, "A", null, true)], two);
     expect(m.update.map((u) => u.id)).toEqual([1]);
     expect(m.insert.map((r) => r.title)).toEqual(["B"]);
+  });
+  it("finds items that only another sheet holds, and never drops them", () => {
+    const m = mergePlan([ex(1, "Two Sum", "https://leetcode.com/problems/two-sum", false, "elsewhere"), ex(2, "Theirs", null, false, "elsewhere")], rows);
+    expect(m.update.map((u) => u.id)).toEqual([1]);
+    expect([m.archive, m.leave, m.remove]).toEqual([[], [], []]);
+  });
+  it("lets go of an open item that another sheet still holds, without removing it", () => {
+    const m = mergePlan([ex(1, "Shared", null, false, "both"), ex(2, "Shared and done", null, true, "both")], rows);
+    expect([m.archive, m.leave, m.remove]).toEqual([[2], [1], []]);
+  });
+  it("keeps items apart when two sheets use one name for different links", () => {
+    const list = read("day,problem,link\n1,Introduction,https://x.org/graphs").rows;
+    expect(mergePlan([ex(1, "Introduction", "https://x.org/trees", false, "elsewhere")], list).insert).toHaveLength(1);
+    // In this sheet alone, a new link for the same name is a corrected link.
+    expect(mergePlan([ex(1, "Introduction", "https://x.org/trees", false)], list).update.map((u) => u.id)).toEqual([1]);
+    expect(mergePlan([ex(1, "Introduction", null, false, "elsewhere")], list).update.map((u) => u.id)).toEqual([1]);
+  });
+  it("prefers this sheet's own item when several share a name or a link", () => {
+    const named = read("day,problem\n1,Introduction").rows;
+    const linked = read("day,problem,link\n1,Renamed,https://x.org/a").rows;
+    for (const own of [1, 2]) {
+      const pair = (link: string | null) => [1, 2].map((id) => ex(id, "Introduction", link, false, id === own ? "here" : "elsewhere"));
+      expect(mergePlan(pair(null), named)).toMatchObject({ update: [{ id: own }], remove: [] });
+      expect(mergePlan(pair("https://x.org/a"), linked)).toMatchObject({ update: [{ id: own }], remove: [] });
+    }
+  });
+});
+
+describe("suggestName", () => {
+  it("uses the plan column when the whole list agrees, then the file's name", () => {
+    expect(suggestName(parseTable("plan,day,name\nspring,1,A\nspring,2,B"), "x.csv")).toBe("spring");
+    expect(suggestName(parseTable("plan,day,name\nspring,1,A\nautumn,2,B"), "new_yr.csv")).toBe("new_yr");
+    expect(suggestName(parseTable("day,name\n1,A"), "my.list.csv")).toBe("my.list");
+    expect(suggestName(parseTable("day,name\n1,A"), null)).toBe("");
+    expect(suggestName(parseTable(`plan,day,name\n${"x".repeat(80)},1,A`), null)).toHaveLength(60);
   });
 });

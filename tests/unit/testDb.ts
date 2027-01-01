@@ -3,7 +3,9 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
+import * as store from "@/db/store";
 import type { Db } from "@/db/store";
+import type { ImportRow } from "@/lib/import/parse";
 
 let shared: Promise<Db> | undefined;
 
@@ -26,3 +28,13 @@ export async function emptyDb({ claimed = true } = {}): Promise<Db> {
   }
   return db;
 }
+
+export const activeSheet = async (db: Db, user: number) => (await store.listSheets(db, user)).find((s) => s.active)?.id ?? null;
+
+/** Where a list goes for someone who only ever has one sheet. */
+const only = async (db: Db, user: number): Promise<store.Target> => {
+  const sheet = await activeSheet(db, user);
+  return sheet === null ? { name: "My plan", activate: true } : { sheet };
+};
+export const importList = async (db: Db, user: number, rows: ImportRow[]) => store.applyImport(db, user, rows, await only(db, user));
+export const previewList = async (db: Db, user: number, rows: ImportRow[]) => store.previewImport(db, user, rows, await only(db, user));

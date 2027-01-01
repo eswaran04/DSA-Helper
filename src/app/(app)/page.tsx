@@ -6,14 +6,18 @@ import { SlotPicker } from "@/components/SlotPicker";
 import { SprintStrip } from "@/components/SprintStrip";
 import { SubjectIcon } from "@/components/Subject";
 import { TimerCard } from "@/components/TimerCard";
-import { getSlot, listSubscriptions, type Problem } from "@/db/store";
+import { getSlot, listSubscriptions, type Item, type Problem } from "@/db/store";
 import { getOverview } from "@/lib/data";
 import { isStale } from "@/lib/game/session";
 import { longDate, plural, shortDate } from "@/lib/format";
+import { subjectsOf } from "@/lib/overview";
 import { stationsOf } from "@/lib/stations";
 import { isLesson, subjectOf, topicsOf } from "@/lib/subjects";
 
 const BIG_DAY = 6;
+
+/** An item, with its place when the active sheet holds it. */
+type Shown = Item & Partial<Problem>;
 
 function Panel({ subject, children }: { subject: string; children: React.ReactNode }) {
   return <section data-subject={subject} className="on-fill panel p-6 sm:p-9">{children}</section>;
@@ -35,13 +39,13 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   // An item ticked off in Plan while the timer runs is finished, unless it has come back for a review.
   const focused = focus?.doneBefore && !data.attempts.some((a) => a.problemId === focus.id) ? undefined : focus;
   // What the coloured panel is about: the item being worked on, or the next one up.
-  const current: Problem | undefined = focused ?? firstOpen;
+  const current: Shown | undefined = focused ?? firstOpen;
   const comebacks = o.xp.comebacks.filter((c) => c.solvedOn === o.today);
   const todayXp = o.xp.byDay.get(o.today) ?? 0;
   const review = o.review && !todays.has(o.review.id) ? o.review : null;
   const reviewNote = review && `You last tried this on ${shortDate(data.attempts.findLast((a) => a.problemId === review.id)!.studyDate)}.`;
 
-  const lead = current ?? plan.problems[0] ?? data.problems.find((p) => p.day > 0);
+  const lead: Shown | undefined = current ?? plan.problems[0] ?? data.problems[0];
   const subject = subjectOf(lead?.subject ?? null);
   const sheetDay = data.problems.filter((p) => p.day === plan.day);
   const left = sheetDay.filter((p) => !o.done.has(p.id)).length;
@@ -50,15 +54,17 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const sprint = sheetDay[0]?.sprint ?? null;
   const strip = sprint === null ? [] : stations.filter((s) => s.sprint === sprint);
   // With nothing left to show, the panel is about the whole plan and has no place on it.
-  const at = current ?? plan.problems[0];
+  const at: Shown | undefined = current ?? plan.problems[0];
+  const sheet = o.sheets.find((s) => s.active);
+  const another = o.sheets.some((s) => !s.active && s.done < s.total);
   const place = at && (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
       <span className="inline-flex items-center gap-2"><SubjectIcon of={subject.key} className="size-6" />{subject.name}</span>
-      <span>{[at.sprint && `Sprint ${at.sprint}`, at.dayLabel].filter(Boolean).join(", ")}</span>
+      <span className="min-w-0 wrap-anywhere">{at.dayLabel && [o.sheets.length > 1 && sheet?.name, at.sprint && `Sprint ${at.sprint}`, at.dayLabel].filter(Boolean).join(", ")}</span>
     </p>
   );
 
-  const card = (p: Problem, note?: string | null, hero = false) => (
+  const card = (p: Shown, note?: string | null, hero = false) => (
     <ItemCard
       key={p.id}
       item={{ id: p.id, title: p.title, link: p.link, topics: topicsOf(p.topic), difficulty: p.difficulty, hint: p.hint, subject: subjectOf(p.subject), lesson: isLesson(p.link) }}
@@ -102,11 +108,11 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
           <section className="card">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4">
               <h2 className="h2">Your route</h2>
-              <p className="text-sm text-muted">{o.done.size} of {plural(data.problems.length, "item")} done, {plural(stations.length, "stop")}</p>
+              <p className="text-sm text-muted">{sheet?.done} of {plural(data.problems.length, "item")} done, {plural(stations.length, "stop")}</p>
             </div>
             <Link href="/plan" aria-label="Open your plan" className="mt-4 block rounded-2xl"><RouteMap stations={stations} /></Link>
             <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
-              {o.subjects.map(({ subject: s }) => <li key={s.name} data-subject={s.key} className="flex items-center gap-2"><span aria-hidden="true" className="h-1.5 w-6 rounded-full bg-mark" />{s.name}</li>)}
+              {subjectsOf(data.problems, o.done).map(({ subject: s }) => <li key={s.name} data-subject={s.key} className="flex items-center gap-2"><span aria-hidden="true" className="h-1.5 w-6 rounded-full bg-mark" />{s.name}</li>)}
             </ul>
           </section>
         )}
@@ -161,6 +167,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                     : "Import your day-by-day list and today's work appears here."}
                 </p>
                 {plan.state === "setDone" && <Link href="/?more=1" className="btn btn-glass mt-5">Keep going</Link>}
+                {plan.state === "allDone" && another && <Link href="/plan" className="btn btn-glass mt-5">Switch to another sheet</Link>}
                 {!hasPlan && <Link href="/plan" className="btn btn-glass mt-5">Import your list</Link>}
               </div>
             )}

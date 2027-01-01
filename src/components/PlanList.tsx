@@ -31,7 +31,7 @@ export interface PlanDay {
   items: PlanItem[];
 }
 
-function EditForm({ item, day, onClose }: { item: PlanItem | null; day: number; onClose: () => void }) {
+function EditForm({ sheet, item, day, onClose }: { sheet: number; item: PlanItem | null; day: number; onClose: () => void }) {
   const { pending, error, setError, run } = useRun();
   const form = useId();
   const fields = [
@@ -48,7 +48,7 @@ function EditForm({ item, day, onClose }: { item: PlanItem | null; day: number; 
       const data = new FormData(e.currentTarget);
       const text = (name: string) => String(data.get(name) ?? "");
       run(async () => {
-        const problem = await saveProblem(item?.id ?? null, {
+        const problem = await saveProblem(sheet, item?.id ?? null, {
           title: text("title"), day: Number(text("day")), link: text("link"),
           topic: text("topic"), difficulty: text("difficulty"), hint: text("hint"), doneBefore: data.has("doneBefore"),
         });
@@ -76,7 +76,8 @@ function EditForm({ item, day, onClose }: { item: PlanItem | null; day: number; 
           <button type="button" className="btn-text ml-auto text-danger" disabled={pending} onClick={() => {
             if (!confirm(`Delete "${item.title}" from your plan?`)) return;
             run(async () => {
-              const problem = await deleteProblem(item.id);
+              // Day 0 holds the items that are in no sheet.
+              const problem = await deleteProblem(item.day === 0 ? null : sheet, item.id);
               if (problem) setError(problem);
             });
           }}>Delete</button>
@@ -88,9 +89,9 @@ function EditForm({ item, day, onClose }: { item: PlanItem | null; day: number; 
 
 const PAGE = 60;
 
-function ItemRow({ item, place }: { item: PlanItem; place?: string }) {
+function ItemRow({ sheet, item, place }: { sheet: number; item: PlanItem; place?: string }) {
   const [editing, setEditing] = useState(false);
-  if (editing) return <li className="py-2"><EditForm item={item} day={item.day} onClose={() => setEditing(false)} /></li>;
+  if (editing) return <li className="py-2"><EditForm sheet={sheet} item={item} day={item.day} onClose={() => setEditing(false)} /></li>;
   return (
     <li data-subject={item.subject} className="flex items-center gap-3 py-1.5">
       <span aria-hidden="true" className={`flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-mark ${item.done ? "bg-mark text-surface" : "text-mark"}`}>
@@ -111,7 +112,15 @@ function Meter({ done, total }: { done: number; total: number }) {
 
 const doneIn = (items: PlanItem[]) => items.filter((i) => i.done).length;
 
-export function PlanList({ days, currentDay, subjects }: { days: PlanDay[]; currentDay: number | null; subjects: { subject: Subject; done: number; total: number }[] }) {
+interface Props {
+  /** The sheet that is open. Every change is made to this one. */
+  sheet: number;
+  days: PlanDay[];
+  currentDay: number | null;
+  subjects: { subject: Subject; done: number; total: number }[];
+}
+
+export function PlanList({ sheet, days, currentDay, subjects }: Props) {
   const { pending, error, run } = useRun();
   const [adding, setAdding] = useState<number | null>(null);
   const [query, setQuery] = useState("");
@@ -169,12 +178,12 @@ export function PlanList({ days, currentDay, subjects }: { days: PlanDay[]; curr
         </summary>
         {open && (
           <div className="pb-4">
-            <ul>{d.items.map((i) => <ItemRow key={i.id} item={i} />)}</ul>
-            {d.day > 0 && (adding === d.day ? <EditForm item={null} day={d.day} onClose={() => setAdding(null)} /> : (
+            <ul>{d.items.map((i) => <ItemRow key={i.id} sheet={sheet} item={i} />)}</ul>
+            {d.day > 0 && (adding === d.day ? <EditForm sheet={sheet} item={null} day={d.day} onClose={() => setAdding(null)} /> : (
               <div className="flex flex-wrap gap-x-4 pt-1">
                 <button className="btn-text" onClick={() => setAdding(d.day)}>Add an item</button>
-                {before && <button className="btn-text" disabled={pending} onClick={() => run(() => swapDays(d.day, before.day))}>Swap with {before.label}</button>}
-                {after && <button className="btn-text" disabled={pending} onClick={() => run(() => swapDays(d.day, after.day))}>Swap with {after.label}</button>}
+                {before && <button className="btn-text" disabled={pending} onClick={() => run(() => swapDays(sheet, d.day, before.day))}>Swap with {before.label}</button>}
+                {after && <button className="btn-text" disabled={pending} onClick={() => run(() => swapDays(sheet, d.day, after.day))}>Swap with {after.label}</button>}
               </div>
             ))}
           </div>
@@ -210,7 +219,7 @@ export function PlanList({ days, currentDay, subjects }: { days: PlanDay[]; curr
       {searching ? (
         <section className="card">
           <h2 className="h2" role="status">{found.length === 0 ? "Nothing matches" : `${found.length} found`}</h2>
-          <ul className="mt-2">{found.slice(0, limit).map(({ item, place }) => <ItemRow key={item.id} item={item} place={place} />)}</ul>
+          <ul className="mt-2">{found.slice(0, limit).map(({ item, place }) => <ItemRow key={item.id} sheet={sheet} item={item} place={place} />)}</ul>
           {found.length > limit && <button className="btn btn-quiet mt-3" onClick={() => setLimit(limit + PAGE)}>Show more</button>}
         </section>
       ) : groups.map((g, n) => {

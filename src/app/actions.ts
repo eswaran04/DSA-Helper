@@ -8,7 +8,7 @@ import * as store from "@/db/store";
 import * as accounts from "@/db/accounts";
 import { clearLogin, requireOwner, requireUser } from "@/lib/auth";
 import { studyDate } from "@/lib/game/studyDay";
-import { isHttpUrl } from "@/lib/import/parse";
+import { isHttpUrl, SHEET_NAME_MAX } from "@/lib/import/parse";
 import { broadcast } from "@/lib/push/run";
 import { isPushService } from "@/lib/push/services";
 import { sendPush } from "@/lib/push/send";
@@ -100,21 +100,61 @@ const importRows = z.array(z.object({
 
 export type ImportRows = z.input<typeof importRows>;
 
-export async function checkImport(rows: ImportRows) {
+const SHEET_GONE = "That sheet no longer exists. Reload the page.";
+const sheetName = z.string().trim().min(1, "Give the sheet a name.").max(SHEET_NAME_MAX, `Keep the sheet's name under ${SHEET_NAME_MAX + 1} characters.`);
+/** A sheet to update, or the name of a new one. */
+const importTarget = z.union([z.strictObject({ sheet: id }), z.strictObject({ name: z.string(), activate: z.boolean() })]);
+
+export async function checkImport(rows: ImportRows, target: store.Target) {
   const { db, user } = await open();
+  const to = importTarget.parse(target);
+  const named = "name" in to ? sheetName.safeParse(to.name) : null;
+  if (named?.error) return { ok: false as const, message: named.error.issues[0].message };
   const parsed = importRows.safeParse(rows);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const title = rows[Number(issue.path[0])]?.title;
     return { ok: false as const, message: title ? `"${title.slice(0, 60)}": ${issue.message}` : issue.message };
   }
-  return { ok: true as const, ...(await store.previewImport(db, user, parsed.data)) };
+  const preview = await store.previewImport(db, user, parsed.data, to);
+  return preview ? { ok: true as const, ...preview } : { ok: false as const, message: SHEET_GONE };
 }
 
-export async function saveImport(rows: ImportRows) {
+/** Returns the ID of the sheet that now holds the list. */
+export async function saveImport(rows: ImportRows, target: store.Target): Promise<number> {
   const { db, user } = await open();
-  await store.applyImport(db, user, importRows.parse(rows));
+  const to = importTarget.parse(target);
+  const sheet = await store.applyImport(db, user, importRows.parse(rows), "name" in to ? { ...to, name: sheetName.parse(to.name) } : to);
+  if (sheet === null) throw new Error(SHEET_GONE);
   refreshAll();
+  return sheet;
+}
+
+export async function switchSheet(sheetId: number): Promise<string | null> {
+  const sheet = id.parse(sheetId);
+  const { db, user } = await open();
+  const found = await store.switchSheet(db, user, sheet);
+  refreshAll();
+  return found ? null : SHEET_GONE;
+}
+
+export async function renameSheet(sheetId: number, name: string): Promise<string | null> {
+  const sheet = id.parse(sheetId);
+  const { db, user } = await open();
+  const named = sheetName.safeParse(name);
+  if (!named.success) return named.error.issues[0].message;
+  const found = await store.renameSheet(db, user, sheet, named.data);
+  refreshAll();
+  return found ? null : SHEET_GONE;
+}
+
+export async function deleteSheet(sheetId: number): Promise<string | null> {
+  const sheet = id.parse(sheetId);
+  const { db, user } = await open();
+  if (!(await store.listSheets(db, user)).some((s) => s.id === sheet)) return SHEET_GONE;
+  const gone = await store.deleteSheet(db, user, sheet);
+  refreshAll();
+  return gone ? null : "Make another sheet active first, then delete this one.";
 }
 
 const problemEdit = z.object({
@@ -124,27 +164,29 @@ const problemEdit = z.object({
   doneBefore: z.boolean(),
 });
 
-export async function saveProblem(problemId: number | null, edit: z.input<typeof problemEdit>): Promise<string | null> {
+export async function saveProblem(sheetId: number, problemId: number | null, edit: z.input<typeof problemEdit>): Promise<string | null> {
+  const [sheet, target] = z.tuple([id, id.nullable()]).parse([sheetId, problemId]);
   const { db, user } = await open();
   const parsed = problemEdit.safeParse(edit);
   if (!parsed.success) return parsed.error.issues[0].message;
-  await store.saveProblem(db, user, id.nullable().parse(problemId), parsed.data);
+  const saved = await store.saveProblem(db, user, sheet, target, parsed.data);
   refreshAll();
-  return null;
+  return saved ? null : SHEET_GONE;
 }
 
-export async function deleteProblem(problemId: number): Promise<string | null> {
-  const target = id.parse(problemId);
+/** The sheet is null for earlier work, which is in no sheet. */
+export async function deleteProblem(sheetId: number | null, problemId: number): Promise<string | null> {
+  const [sheet, target] = z.tuple([id.nullable(), id]).parse([sheetId, problemId]);
   const { db, user } = await open();
-  const gone = await store.deleteProblem(db, user, target);
+  const gone = await store.deleteProblem(db, user, sheet, target);
   refreshAll();
   return gone ? null : "This problem has results, so it stays in your history.";
 }
 
-export async function swapDays(a: number, b: number) {
-  const days = z.tuple([id, id]).parse([a, b]);
+export async function swapDays(sheetId: number, a: number, b: number) {
+  const [sheet, ...days] = z.tuple([id, id, id]).parse([sheetId, a, b]);
   const { db, user } = await open();
-  await store.swapDays(db, user, ...days);
+  await store.swapDays(db, user, sheet, ...days);
   refreshAll();
 }
 

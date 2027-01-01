@@ -34,20 +34,32 @@ export const settings = pgTable("settings", {
   startDate: date("start_date").notNull(),
 });
 
+/** A person's lists. Exactly one is active once they have any. */
+export const sheets = pgTable("sheets", {
+  id: serial("id").primaryKey(),
+  userId: owner(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull(),
+  createdAt: at("created_at").notNull(),
+}, (t) => [
+  uniqueIndex("sheets_one_active").on(t.userId).where(sql`${t.active}`),
+  unique("sheets_user_id_id").on(t.userId, t.id),
+]);
+
+/** Everything a person has to study, once each, whichever sheets hold it. */
 export const problems = pgTable("problems", {
   id: serial("id").primaryKey(),
   userId: owner(),
-  /** Place in the plan. 0 holds attempted problems that a later import dropped. */
-  day: integer("day").notNull(),
-  dayLabel: text("day_label").notNull(),
-  sort: integer("sort").notNull(),
+  // Places moved to sheet_items. These four, sprint included, are kept unused until a later migration drops them.
+  day: integer("day"),
+  dayLabel: text("day_label"),
+  sort: integer("sort"),
   title: text("title").notNull(),
   link: text("link"),
   topic: text("topic"),
   difficulty: text("difficulty"),
   hint: text("hint"),
   subject: text("subject"),
-  /** Belongs to the plan day, like its label. */
   sprint: integer("sprint"),
   /** Finished before it was tracked here. Counts as done, but earns nothing. */
   doneBefore: boolean("done_before").notNull().default(false),
@@ -55,6 +67,23 @@ export const problems = pgTable("problems", {
   index("problems_user_day").on(t.userId, t.day, t.sort),
   // Lets other tables point at a problem together with its owner.
   unique("problems_user_id_id").on(t.userId, t.id),
+]);
+
+/** Where a sheet puts an item. An item in no sheet is shown as "Earlier". */
+export const sheetItems = pgTable("sheet_items", {
+  userId: owner(),
+  sheetId: integer("sheet_id").notNull(),
+  problemId: integer("problem_id").notNull(),
+  day: integer("day").notNull(),
+  dayLabel: text("day_label").notNull(),
+  sort: integer("sort").notNull(),
+  /** Belongs to the plan day, like its label. */
+  sprint: integer("sprint"),
+}, (t) => [
+  primaryKey({ columns: [t.sheetId, t.problemId] }),
+  index("sheet_items_user").on(t.userId),
+  foreignKey({ name: "sheet_items_own_sheet", columns: [t.userId, t.sheetId], foreignColumns: [sheets.userId, sheets.id] }).onDelete("cascade"),
+  foreignKey({ name: "sheet_items_own_problem", columns: [t.userId, t.problemId], foreignColumns: [problems.userId, problems.id] }).onDelete("restrict"),
 ]);
 
 export const attempts = pgTable("attempts", {
@@ -66,11 +95,15 @@ export const attempts = pgTable("attempts", {
   confidence: integer("confidence").notNull(),
   note: text("note"),
   completedSet: boolean("completed_set").notNull(),
+  /** The sheet whose day this finished. Empty for results from before there were sheets. */
+  completedSheetId: integer("completed_sheet_id"),
   createdAt: at("created_at").notNull(),
 }, (t) => [
   uniqueIndex("attempts_once_a_day").on(t.problemId, t.studyDate),
   index("attempts_user").on(t.userId, t.studyDate),
   foreignKey({ name: "attempts_own_problem", columns: [t.userId, t.problemId], foreignColumns: [problems.userId, problems.id] }).onDelete("restrict"),
+  // The migration narrows this to SET NULL (completed_sheet_id), which Drizzle cannot express.
+  foreignKey({ name: "attempts_own_sheet", columns: [t.userId, t.completedSheetId], foreignColumns: [sheets.userId, sheets.id] }).onDelete("set null"),
 ]);
 
 export const sessions = pgTable("sessions", {
