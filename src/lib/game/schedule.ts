@@ -40,7 +40,8 @@ export function todayView<P extends PlanProblem>(
       .map((p) => ({ ...p, doneToday: doneToday.has(p.id) }));
 
   const next = ordered.find((p) => !attempted.has(p.id));
-  const finishedDay = ordered.filter((p) => finishedToday.has(p.id)).at(-1)?.day ?? null;
+  // A later day can hold an item that was finished in another sheet today. That does not finish it here.
+  const finishedDay = ordered.filter((p) => finishedToday.has(p.id) && (!next || p.day < next.day)).at(-1)?.day ?? null;
 
   if (!next) return { state: "allDone", day: finishedDay, problems: finishedDay === null ? [] : show(finishedDay) };
 

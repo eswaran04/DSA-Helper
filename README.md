@@ -65,7 +65,16 @@ Threads and processes,https://example.com/learning/threads,operating-system,,,1,
 | `Hint` | Shown after 30 minutes on a problem. |
 | A progress column | Any column of values such as "Completed". The app asks which one is yours. Finished items are ticked off without XP. |
 
-Importing again updates the plan and keeps your results.
+### Sheets
+
+You can keep several lists, called sheets. One is active, and Today, the reminders and the iPhone app follow it. Every import asks where the list goes:
+
+- **New sheet** adds the list beside the others. It becomes the active one unless you untick that.
+- **Update** replaces what is in a sheet you already have.
+
+An item in two sheets is the same item, matched by its link or name, so finishing it counts in both. Results always stay. Finished items that no sheet holds any more are listed under "Earlier".
+
+Plan is where you open, rename and delete sheets, and where you choose the active one.
 
 ## iPhone app
 

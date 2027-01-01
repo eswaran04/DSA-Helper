@@ -41,6 +41,10 @@ describe("todayView", () => {
     const a = [at(1, "2027-01-01"), at(2, "2027-01-01", true), at(3, "2027-01-01")];
     expect(todayView(problems, a, "2027-01-01")).toMatchObject({ state: "active", day: 2 });
   });
+  it("does not call a later day done because another sheet finished its item", () => {
+    const late = [...problems, { id: 5, day: 40, sort: 0 }];
+    expect(todayView(late, [at(5, "2027-01-01", true)], "2027-01-01")).toMatchObject({ state: "active", day: 1 });
+  });
   it("reports a finished plan", () => {
     const a = [at(1, "2027-01-01"), at(2, "2027-01-01", true), at(3, "2027-01-02"), at(4, "2027-01-02", true)];
     expect(todayView(problems, a, "2027-01-03").state).toBe("allDone");

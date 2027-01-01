@@ -17,6 +17,7 @@ Habit tracker for daily interview prep: DSA problems, plus lessons on operating 
 - `src/lib/game/` holds the rules as pure functions. Streak, freezes, XP, levels, badges and reviews are always calculated from `attempts` and `sessions`, never stored.
 - `src/lib/overview.ts` combines those rules into what the screens show. Pages get it through `getOverview()` in `src/lib/data.ts`, which checks the login first.
 - `src/db/store.ts` holds every query on a person's own data, and `src/db/accounts.ts` holds users, logins and sign-ups. Writes that read first take that person's advisory lock.
+- `problems` is a person's library, with one row per item however many sheets hold it. `sheet_items` gives an item its place in a sheet. `src/lib/sheets.ts` puts the two together. `loadAll()` returns the library as `items` and the active sheet as `problems`.
 - `src/lib/auth/` handles Google login. `requireUser()` gives the person, `requireOwner()` guards owner tools.
 - `src/app/api/status/route.ts` tells the iPhone app whether today is done. `src/lib/phoneStatus.ts` holds the rules. The app logs in through the same Google flow (`src/lib/auth/appCode.ts`) and sends its login as a bearer token.
 - `src/app/actions.ts` holds every server action. Each one must check the login and validate its input, because actions are public endpoints.
@@ -27,9 +28,11 @@ Habit tracker for daily interview prep: DSA problems, plus lessons on operating 
 ## Rules that are easy to break
 
 - Every store function takes the user's ID and filters by it. Take that ID only from `requireUser()`, or from `findLogin()` in routes for the app, never from the browser.
-- `drizzle/0001_accounts.sql` is written by hand to keep existing rows. Do not regenerate it.
+- `drizzle/0001_accounts.sql` and `drizzle/0003_sheets.sql` are edited by hand to keep existing rows. Do not regenerate them.
 - Get today's date only from `studyDate()`. The day runs from 3 am to 3 am India time.
 - `attempts.completed_set` is saved when the result is logged, so later plan edits cannot take XP away.
 - `problems.done_before` marks work finished outside the app. It counts as done but earns no XP and keeps no streak.
 - A shared list can have a progress column per person. Always ask which one is theirs, and never guess.
-- Never delete a problem that has attempts. An import moves it to day 0, shown as "Earlier".
+- Never delete a problem that has attempts. An import takes it out of the sheet, and an item in no sheet is shown as "Earlier".
+- Exactly one sheet is active. Today, reminders and the iPhone app read only that one. Progress, topics and badges count the whole library, so switching sheets never changes them.
+- `day`, `day_label`, `sort` and `sprint` on `problems` are left from before sheets. Read them from `sheet_items`.

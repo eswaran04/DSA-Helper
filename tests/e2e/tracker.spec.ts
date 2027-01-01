@@ -69,6 +69,7 @@ test("import a list", async () => {
   await expect(page.getByText("Row 4:")).toBeVisible();
   await page.getByRole("button", { name: "Check the list" }).click();
   await expect(page.getByText("3 new items")).toBeVisible();
+  await expect(page.getByLabel("Sheet name")).toHaveValue("My plan");
   await page.getByRole("button", { name: "Import 3 items" }).click();
   await expect(page.getByText("0 of 3 items done")).toBeVisible();
 });
@@ -177,10 +178,13 @@ test("importing again keeps results", async () => {
   await page.goto("/plan");
   await page.getByRole("button", { name: "Import a list" }).click();
   await page.getByLabel("Your list").fill("Day\tProblem\n1\tTwo Sum\n2\tBrand New");
+  await page.getByText("Update My plan").click();
   await page.getByRole("button", { name: "Check the list" }).click();
   await expect(page.getByText("1 untouched item will be removed:")).toBeVisible();
   await page.getByRole("button", { name: "Import 2 items" }).click();
-  await expect(page.getByText("2 of 3 items done")).toBeVisible();
+  await expect(page.getByText("1 of 2 items done")).toBeVisible();
+  // Finished, but no longer in the list.
+  await expect(page.getByText("Earlier", { exact: true })).toBeVisible();
   const backup = await (await laptop.request.get("/api/export")).json();
   expect(backup.attempts).toHaveLength(3);
 });
@@ -198,9 +202,10 @@ test("a shared sheet starts where its owner left off", async () => {
   await expect(page.getByRole("button", { name: "Check the list" })).toBeDisabled();
   await page.getByRole("group", { name: "Which column shows your progress?" }).getByText("Asha", { exact: true }).click();
   await expect(page.getByText("1 already done.")).toBeVisible();
+  await page.getByText("Update My plan").click();
   await page.getByRole("button", { name: "Check the list" }).click();
   await page.getByRole("button", { name: "Import 3 items" }).click();
-  await expect(page.getByText("3 of 5 items done")).toBeVisible();
+  await expect(page.getByText("1 of 3 items done")).toBeVisible();
 
   await page.getByRole("button", { name: /^DSA/ }).click();
   await expect(page.getByRole("link", { name: "Merge Intervals" })).toBeVisible();
@@ -215,6 +220,91 @@ test("a lesson asks whether it was understood", async () => {
   await expect(card(page, "What an index does").getByRole("link", { name: "Open lesson" })).toBeVisible();
   await logResult(page, "What an index does", "Understood it", 4);
   await expect(page.getByText("Day 2 is done")).toBeVisible();
+});
+
+// The columns of a takeUforward export. The first item is also in "My plan", and already done there.
+const SECOND = `plan,sprint,day,date,subject,sheet,name,url,status
+new-year,1,1,2027-01-01,dbms,sql,What an index does,https://example.com/learning/index,not_started
+new-year,1,1,2027-01-01,dsa,sorting,Bubble Sort,https://example.com/practice/bubble,not_started
+new-year,1,2,2027-01-02,dsa,sorting,Merge Sorting,https://example.com/practice/merge-sort,not_started`;
+
+test("a second sheet can be added and made active, and progress carries over", async () => {
+  await page.goto("/plan");
+  await page.getByRole("button", { name: "Import a list" }).click();
+  await page.getByLabel("Or choose a CSV file").setInputFiles({ name: "new_yr.csv", mimeType: "text/csv", buffer: Buffer.from(SECOND) });
+  await expect(page.getByLabel("Sheet name")).toHaveValue("new-year");
+  await page.getByLabel("Sheet name").fill("New year");
+  await page.getByRole("button", { name: "Check the list" }).click();
+  await expect(page.getByText("2 new items")).toBeVisible();
+  await expect(page.getByText("1 item you already have")).toBeVisible();
+  await page.getByRole("button", { name: "Import 3 items" }).click();
+  await expect(page.getByText("1 of 3 items done")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^New year/ })).toContainText("Active");
+
+  await page.goto("/");
+  await expect(page.getByText("New year, Sprint 1, Day 1")).toBeVisible();
+  await expect(card(page, "Bubble Sort")).toBeVisible();
+  // Today's set was finished before the switch, so the phone stays open.
+  expect(await phoneStatus()).toMatchObject({ state: "done", blocked: false, problems: [{ title: "What an index does", done: true }, { title: "Bubble Sort", done: false }] });
+});
+
+test("a finished sheet points to the one with work left", async () => {
+  const open = "from sheet_items i join sheets s on s.id = i.sheet_id where s.active and s.user_id = 1 and i.problem_id = p.id and i.user_id = p.user_id and not p.done_before";
+  const ticked = await sql(`update problems p set done_before = true ${open} returning p.id`);
+  await page.goto("/");
+  await expect(page.getByText("You finished the whole plan")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Switch to another sheet" })).toHaveAttribute("href", "/plan");
+  await sql(`update problems set done_before = false where id in (${ticked.map((r) => r.id).join()})`);
+});
+
+test("a long sheet name fits on a phone", async () => {
+  await sql(`update sheets set name = repeat('x', 60) where active and user_id = 1`);
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const path of ["/", "/plan"]) {
+    await page.goto(path);
+    const name = page.getByText("x".repeat(60)).first();
+    await expect(name).toBeVisible();
+    const box = (await name.boundingBox())!;
+    expect(box.x + box.width, path).toBeLessThanOrEqual(375);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await sql(`update sheets set name = 'New year' where active and user_id = 1`);
+});
+
+test("sheets can be opened, switched, renamed and deleted", async () => {
+  await page.goto("/plan");
+  await page.getByRole("link", { name: /^My plan/ }).click();
+  await expect(page.getByRole("link", { name: /^My plan/ })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("2 of 3 items done")).toBeVisible();
+  // Only the active sheet has a current day.
+  await expect(page.getByText("You are here")).toHaveCount(0);
+  await page.getByLabel("Search your plan").fill("merge");
+  await expect(page.getByRole("link", { name: "Merge Intervals" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Merge Sorting" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.getByLabel("Sheet name").fill("Old plan");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByRole("link", { name: /^Old plan/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Make active" }).click();
+  await expect(page.getByRole("link", { name: /^Old plan/ })).toContainText("Active");
+  await expect(page.getByRole("button", { name: "Delete sheet" })).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByText("Day 2 is done")).toBeVisible();
+
+  await page.goto("/plan");
+  await page.getByRole("link", { name: /^New year/ }).click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Delete sheet" }).click();
+  await expect(page.getByRole("link", { name: /^New year/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/plan$/);
+});
+
+test("a link to a sheet that is gone opens the active one", async () => {
+  for (const sheet of ["999999", "nonsense"]) {
+    await page.goto(`/plan?sheet=${sheet}`);
+    await expect(page.getByRole("link", { name: /^Old plan/ })).toHaveAttribute("aria-current", "page");
+  }
 });
 
 for (const [name, width, scheme] of [["phone", 375, "light"], ["phone-dark", 375, "dark"], ["laptop", 1280, "light"]] as const) {

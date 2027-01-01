@@ -1,9 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { checkImport, saveImport } from "@/app/actions";
 import { plural } from "@/lib/format";
-import { buildRows, FIELDS, guessMapping, parseTable, progressColumns, type Field, type Mapping, type RowNote } from "@/lib/import/parse";
+import { buildRows, FIELDS, guessMapping, parseTable, progressColumns, SHEET_NAME_MAX, suggestName, type Field, type Mapping, type RowNote } from "@/lib/import/parse";
 import { subjectOf } from "@/lib/subjects";
 import { useRun } from "./hooks";
 
@@ -26,12 +27,19 @@ function Notes({ title, notes }: { title: string; notes: RowNote[] }) {
   );
 }
 
-export function ImportPanel({ startOpen }: { startOpen: boolean }) {
+const CHOICE = "btn btn-quiet has-checked:bg-ink has-checked:text-surface has-focus-visible:outline-3 has-focus-visible:outline-mark";
+
+export function ImportPanel({ startOpen, sheets }: { startOpen: boolean; sheets: { id: number; name: string }[] }) {
+  const router = useRouter();
   const { pending, error, setError, run } = useRun();
   const [open, setOpen] = useState(startOpen);
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<Mapping | null>(null);
   const [noneMine, setNoneMine] = useState(false);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [into, setInto] = useState<number | null>(null);
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [activate, setActivate] = useState(true);
   const [check, setCheck] = useState<Check | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -45,8 +53,17 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
   const before = parsed?.rows.filter((r) => r.doneBefore).length ?? 0;
   const dayCount = parsed ? new Set(parsed.rows.map((r) => r.day)).size : 0;
 
-  const change = (value: string) => {
+  // Where the list goes: a sheet the person already has, or a new one.
+  const updating = sheets.find((s) => s.id === into);
+  const name = typedName ?? ((table && suggestName(table, fileName)) || (sheets.length === 0 ? "My plan" : `Sheet ${sheets.length + 1}`));
+  const target = updating ? { sheet: updating.id } : { name, activate: sheets.length === 0 || activate };
+
+  const change = (value: string, file: string | null = null) => {
     setText(value);
+    setFileName(file);
+    setTypedName(null);
+    setInto(null);
+    setActivate(true);
     setPicked(null);
     setNoneMine(false);
     setCheck(null);
@@ -81,7 +98,7 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
             if (/\.(xlsx?|numbers|pdf)$/i.test(file.name)) return setError("Save the sheet as CSV first, or copy and paste its rows.");
             if (file.size > 1_000_000) return setError("That file is over 1 MB. Check that it is your list.");
             setError(null);
-            change(await file.text());
+            change(await file.text(), file.name);
           }} />
         </label>
       </div>
@@ -113,7 +130,7 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
           <p className="clear-both text-sm">What you already finished is ticked off, without XP, so the plan starts where you are.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {[...people, null].map((i) => (
-              <label key={i ?? "none"} className="btn btn-quiet has-checked:bg-ink has-checked:text-surface has-focus-visible:outline-3 has-focus-visible:outline-mark">
+              <label key={i ?? "none"} className={CHOICE}>
                 <input type="radio" name="mine" className="sr-only" checked={i === null ? noneMine : mapping.done === i} onChange={() => {
                   setCheck(null);
                   setNoneMine(i === null);
@@ -150,9 +167,42 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
         </div>
       )}
 
+      {parsed && parsed.rows.length > 0 && (
+        <div className="space-y-4">
+          {sheets.length > 0 && (
+            <fieldset>
+              <legend className="label">Where should this list go?</legend>
+              <div className="flex flex-wrap gap-2">
+                {[null, ...sheets].map((s) => (
+                  <label key={s?.id ?? "new"} className={`${CHOICE} max-w-full wrap-anywhere`}>
+                    <input type="radio" name="into" className="sr-only" checked={(updating?.id ?? null) === (s?.id ?? null)} onChange={() => { setCheck(null); setInto(s?.id ?? null); }} />
+                    {s ? `Update ${s.name}` : "New sheet"}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {updating ? <p className="text-sm text-muted">This list replaces what is in {updating.name}. Your results stay.</p> : (
+            <>
+              <div>
+                <label htmlFor="sheet-name" className="label">Sheet name</label>
+                <input id="sheet-name" className="field" maxLength={SHEET_NAME_MAX} value={name} onChange={(e) => { setCheck(null); setTypedName(e.target.value); }} />
+              </div>
+              {sheets.length > 0 && (
+                <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                  <input type="checkbox" className="size-5 accent-mark" checked={activate} onChange={(e) => { setCheck(null); setActivate(e.target.checked); }} />
+                  Make this the active sheet
+                </label>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
       {check && (
         <div className="rounded-2xl bg-mark-soft p-4 text-sm" role="status">
-          <p>{plural(check.add, "new item")}, {check.update} matched to what you have.</p>
+          <p>{[plural(check.add, "new item"), check.shared > 0 && `${plural(check.shared, "item")} you already have`, updating && `${check.update} matched to what is in this sheet`].filter(Boolean).join(", ")}.</p>
+          {check.leave > 0 && <p className="mt-1">{plural(check.leave, "item")} will leave this sheet and stay in another.</p>}
           {check.archive > 0 && <p className="mt-1">{plural(check.archive, "item")} you finished {check.archive === 1 ? "is" : "are"} not in this list. The results stay in your history.</p>}
           {check.remove.length > 0 && (
             <p className="mt-1"><strong>{plural(check.remove.length, "untouched item")} will be removed:</strong> {check.remove.slice(0, 5).join(", ")}{check.remove.length > 5 ? ` and ${check.remove.length - 5} more` : ""}.</p>
@@ -165,14 +215,15 @@ export function ImportPanel({ startOpen }: { startOpen: boolean }) {
         {check ? (
           <button className="btn btn-main" disabled={pending} onClick={() => run(async () => {
             const n = parsed!.rows.length;
-            await saveImport(parsed!.rows);
+            const sheet = await saveImport(parsed!.rows, target);
             change("");
             setOpen(false);
             setSaved(`Imported ${plural(n, "item")}.`);
+            router.push(`/plan?sheet=${sheet}`);
           })}>Import {plural(parsed!.rows.length, "item")}</button>
         ) : (
           <button className="btn btn-main" disabled={pending || !parsed?.rows.length || mustChoose} onClick={() => run(async () => {
-            const r = await checkImport(parsed!.rows);
+            const r = await checkImport(parsed!.rows, target);
             if (r.ok) setCheck(r);
             else setError(r.message);
           })}>Check the list</button>

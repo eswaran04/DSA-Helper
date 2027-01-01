@@ -54,3 +54,49 @@ describe("moving one person's data to accounts", () => {
     await expect(pg.exec("insert into sessions (user_id, study_date, started_at) values (2, '2027-01-07', now())")).rejects.toThrow(/sessions_one_active/);
   });
 });
+
+describe("moving each plan into a sheet", () => {
+  let pg: PGlite;
+  beforeAll(async () => {
+    pg = new PGlite();
+    for (const file of ["0000_init", "0001_accounts", "0002_sheet"]) await run(pg, file);
+    // Person 1 has a plan with one item dropped by an earlier import. Person 2 has nothing, and person 3 has one item.
+    await pg.exec(`
+      insert into users (google_sub, created_at) values ('two', now()), ('three', now());
+      insert into problems (user_id, day, day_label, sort, title, sprint) values
+        (1, 0, 'Earlier', 0, 'Dropped', null), (1, 1, 'Day 1', 0, 'A', 4), (1, 2, 'Day 2', 1, 'B', 5), (3, 7, 'Day 7', 2, 'C', null);
+      insert into attempts (user_id, problem_id, study_date, outcome, confidence, completed_set, created_at) values (1, 2, '2027-01-01', 'alone', 4, true, now());
+    `);
+    await run(pg, "0003_sheets");
+  });
+
+  it("gives one active sheet to each person with a plan", async () => {
+    expect(await rows(pg, "select user_id, name, active from sheets order by user_id")).toEqual([
+      { user_id: 1, name: "My plan", active: true }, { user_id: 3, name: "My plan", active: true },
+    ]);
+  });
+  it("keeps every place, and leaves dropped items out of the sheet", async () => {
+    expect(await rows(pg, `select p.title, i.user_id, i.day, i.day_label, i.sort, i.sprint from sheet_items i join problems p on p.id = i.problem_id order by p.id`)).toEqual([
+      { title: "A", user_id: 1, day: 1, day_label: "Day 1", sort: 0, sprint: 4 },
+      { title: "B", user_id: 1, day: 2, day_label: "Day 2", sort: 1, sprint: 5 },
+      { title: "C", user_id: 3, day: 7, day_label: "Day 7", sort: 2, sprint: null },
+    ]);
+    expect(await rows(pg, "select count(*)::int as n from problems")).toEqual([{ n: 4 }]);
+    expect(await rows(pg, "select completed_set, completed_sheet_id from attempts")).toEqual([{ completed_set: true, completed_sheet_id: null }]);
+  });
+  it("refuses a second active sheet and links between two people", async () => {
+    await expect(pg.exec("insert into sheets (user_id, name, active, created_at) values (1, 'Two', true, now())")).rejects.toThrow(/sheets_one_active/);
+    await expect(pg.exec("insert into sheet_items (user_id, sheet_id, problem_id, day, day_label, sort) values (1, 1, 4, 1, 'Day 1', 0)")).rejects.toThrow(/sheet_items_own_problem/);
+    await expect(pg.exec("insert into sheet_items (user_id, sheet_id, problem_id, day, day_label, sort) values (1, 2, 1, 1, 'Day 1', 0)")).rejects.toThrow(/sheet_items_own_sheet/);
+    await expect(pg.exec("update attempts set completed_sheet_id = 2")).rejects.toThrow(/attempts_own_sheet/);
+  });
+  it("refuses to delete an item that a sheet holds", async () => {
+    await expect(pg.exec("delete from problems where id = 3")).rejects.toThrow(/sheet_items_own_problem/);
+  });
+  it("lets go of a deleted sheet without losing items or results", async () => {
+    await pg.exec("update attempts set completed_sheet_id = 1; delete from sheets where id = 1");
+    expect(await rows(pg, "select count(*)::int as n from sheet_items where user_id = 1")).toEqual([{ n: 0 }]);
+    expect(await rows(pg, "select user_id, completed_set, completed_sheet_id from attempts")).toEqual([{ user_id: 1, completed_set: true, completed_sheet_id: null }]);
+    expect(await rows(pg, "select count(*)::int as n from problems where user_id = 1")).toEqual([{ n: 3 }]);
+  });
+});

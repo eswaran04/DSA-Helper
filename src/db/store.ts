@@ -7,20 +7,34 @@ import type { Attempt, Outcome, Session } from "@/lib/game/types";
 import { mergePlan } from "@/lib/import/merge";
 import type { ImportRow } from "@/lib/import/parse";
 import type { Slot } from "@/lib/push/decide";
+import { problemsIn } from "@/lib/sheets";
 import * as schema from "./schema";
-import { attempts, dailyChoices, problems, pushLog, pushSubscriptions, sessions, settings } from "./schema";
+import { attempts, dailyChoices, problems, pushLog, pushSubscriptions, sessions, settings, sheetItems, sheets } from "./schema";
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
-export type Problem = typeof problems.$inferSelect;
+
+type Place = Pick<typeof sheetItems.$inferSelect, "day" | "dayLabel" | "sort" | "sprint">;
+/** Something to study. Every sheet that holds it shares its results. */
+export type Item = Omit<typeof problems.$inferSelect, keyof Place>;
+/** An item in its place in one sheet. */
+export type Problem = Item & Place;
+export type Placement = Place & { sheetId: number; problemId: number };
+export type Sheet = Pick<typeof sheets.$inferSelect, "id" | "name" | "active">;
 export type ActiveSession = typeof sessions.$inferSelect;
 
 // Every function takes the person's ID first and touches only their rows. The ID
-// must come from the login, never from the browser.
+// must come from the login, never from the browser. A sheet's ID may come from the
+// browser, so it is always looked up together with the person.
 
 export const DEFAULT_START = "2027-01-01";
 
 export interface Loaded {
   startDate: string;
+  /** Everything the person has, whichever sheets hold it. */
+  items: Item[];
+  sheets: Sheet[];
+  placements: Placement[];
+  /** The active sheet, in plan order. */
   problems: Problem[];
   attempts: (Attempt & { note: string | null })[];
   sessions: Session[];
@@ -30,13 +44,39 @@ export interface Loaded {
 const owned = { problems: (u: number) => eq(problems.userId, u), attempts: (u: number) => eq(attempts.userId, u), sessions: (u: number) => eq(sessions.userId, u) };
 const running = (u: number) => and(owned.sessions(u), isNull(sessions.endedAt));
 
-export const listProblems = (db: Db, user: number) =>
-  db.select().from(problems).where(owned.problems(user)).orderBy(asc(problems.day), asc(problems.sort), asc(problems.id));
+const inSheet = (user: number, sheet: number) => and(eq(sheetItems.userId, user), eq(sheetItems.sheetId, sheet));
+
+export const listSheets = (db: Db, user: number): Promise<Sheet[]> =>
+  db.select({ id: sheets.id, name: sheets.name, active: sheets.active }).from(sheets).where(eq(sheets.userId, user)).orderBy(asc(sheets.id));
+
+export const listItems = (db: Db, user: number): Promise<Item[]> =>
+  db.select({
+    id: problems.id, userId: problems.userId, title: problems.title, link: problems.link, topic: problems.topic,
+    difficulty: problems.difficulty, hint: problems.hint, subject: problems.subject, doneBefore: problems.doneBefore,
+  }).from(problems).where(owned.problems(user)).orderBy(asc(problems.id));
+
+const listPlacements = (db: Db, user: number): Promise<Placement[]> =>
+  db.select({
+    sheetId: sheetItems.sheetId, problemId: sheetItems.problemId, day: sheetItems.day,
+    dayLabel: sheetItems.dayLabel, sort: sheetItems.sort, sprint: sheetItems.sprint,
+  }).from(sheetItems).where(eq(sheetItems.userId, user));
+
+const activeIn = (list: Sheet[]) => list.find((s) => s.active)?.id ?? null;
+const activeSheet = async (db: Db, user: number) => activeIn(await listSheets(db, user));
+const ownsSheet = async (db: Db, user: number, sheet: number) => (await listSheets(db, user)).some((s) => s.id === sheet);
+
+/** One sheet's items in plan order. The active sheet, unless another is asked for. */
+export async function listProblems(db: Db, user: number, sheet?: number): Promise<Problem[]> {
+  const [items, placements, active] = await Promise.all([listItems(db, user), listPlacements(db, user), sheet ?? activeSheet(db, user)]);
+  return problemsIn({ items, placements }, active);
+}
 
 export async function loadAll(db: Db, user: number): Promise<Loaded> {
-  const [conf, probs, atts, sess] = await Promise.all([
+  const [conf, items, lists, placements, atts, sess] = await Promise.all([
     db.select().from(settings).where(eq(settings.userId, user)),
-    listProblems(db, user),
+    listItems(db, user),
+    listSheets(db, user),
+    listPlacements(db, user),
     db.select({
       problemId: attempts.problemId, studyDate: attempts.studyDate, outcome: attempts.outcome,
       confidence: attempts.confidence, completedSet: attempts.completedSet, note: attempts.note,
@@ -45,7 +85,8 @@ export async function loadAll(db: Db, user: number): Promise<Loaded> {
   ]);
   return {
     startDate: conf[0]?.startDate ?? DEFAULT_START,
-    problems: probs,
+    items, sheets: lists, placements,
+    problems: problemsIn({ items, placements }, activeIn(lists)),
     attempts: atts,
     sessions: sess.filter((s) => s.endedAt).map((s) => ({ studyDate: s.studyDate, minutes: s.minutes ?? 0 })),
     active: sess.find((s) => !s.endedAt) ?? null,
@@ -81,18 +122,22 @@ export interface NewAttempt {
 export function logAttempt(db: Db, user: number, input: NewAttempt, now = new Date()): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lock(tx, user);
-    const plan = await tx.select({ id: problems.id, day: problems.day, sort: problems.sort }).from(problems).where(owned.problems(user));
-    const target = plan.find((p) => p.id === input.problemId);
-    if (!target) return false;
+    // A review can come from another sheet, so the item only has to be the person's own.
+    const [mine] = await tx.select({ id: problems.id }).from(problems).where(and(owned.problems(user), eq(problems.id, input.problemId)));
+    if (!mine) return false;
+    const sheet = await activeSheet(tx, user);
+    const plan = sheet === null ? [] : await tx.select({ id: sheetItems.problemId, day: sheetItems.day, sort: sheetItems.sort }).from(sheetItems).where(inSheet(user, sheet));
     const done = await finished(tx, user);
+    const completedSet = completesSet(plan, done, input.problemId);
 
     const saved = await tx.insert(attempts).values({
-      ...input, userId: user, studyDate: studyDate(now), createdAt: now, completedSet: completesSet(plan, done, input.problemId),
+      ...input, userId: user, studyDate: studyDate(now), createdAt: now, completedSet, completedSheetId: completedSet ? sheet : null,
     }).onConflictDoNothing().returning({ id: attempts.id });
     if (saved.length === 0) return false;
 
     done.add(input.problemId);
-    const next = plan.filter((p) => p.day === target.day && !done.has(p.id)).sort(inPlanOrder)[0];
+    const day = plan.find((p) => p.id === input.problemId)?.day;
+    const next = plan.filter((p) => p.day === day && !done.has(p.id)).sort(inPlanOrder)[0];
     await tx.update(sessions)
       .set({ focusProblemId: next?.id ?? null, focusStartedAt: next ? now : null })
       .where(and(running(user), eq(sessions.focusProblemId, input.problemId)));
@@ -110,11 +155,22 @@ export async function undoAttempt(db: Db, user: number, problemId: number, now =
       .returning({ id: attempts.id });
     if (gone.length === 0) return;
     if ((await finished(tx, user)).has(problemId)) return;
-    // The problem is open again, so its plan day is no longer finished.
-    const sameDay = tx.select({ id: problems.id }).from(problems)
-      .where(and(owned.problems(user), eq(problems.day, sql`(select p.day from ${problems} p where p.id = ${problemId})`)));
-    await tx.update(attempts).set({ completedSet: false })
-      .where(and(owned.attempts(user), eq(attempts.studyDate, today), inArray(attempts.problemId, sameDay)));
+    // The problem is open again, so a day it belonged to is no longer finished. Sheets group
+    // items differently, so that is judged by the sheet in which each day was finished.
+    const sets = await tx.select({ id: attempts.id, problemId: attempts.problemId, sheet: attempts.completedSheetId }).from(attempts)
+      .where(and(owned.attempts(user), eq(attempts.studyDate, today), attempts.completedSet));
+    if (sets.length === 0) return;
+    const [placements, active] = [await listPlacements(tx, user), await activeSheet(tx, user)];
+    const dayOf = (sheet: number | null, id: number) => placements.find((p) => p.sheetId === sheet && p.problemId === id)?.day;
+    const reopened = sets.filter((s) => {
+      const sheet = s.sheet ?? active;
+      const day = dayOf(sheet, problemId);
+      return day !== undefined && day === dayOf(sheet, s.problemId);
+    });
+    if (reopened.length) {
+      await tx.update(attempts).set({ completedSet: false, completedSheetId: null })
+        .where(and(owned.attempts(user), inArray(attempts.id, reopened.map((s) => s.id))));
+    }
   });
 }
 
@@ -161,56 +217,135 @@ export function stopSession(db: Db, user: number, minutes: number | null, now = 
   });
 }
 
+// Sheets
+
+/** Makes one sheet active. The old one goes first, because the database allows only one at any moment. */
+async function activate(tx: Db, user: number, sheet: number) {
+  await tx.update(sheets).set({ active: false }).where(and(eq(sheets.userId, user), sheets.active));
+  await tx.update(sheets).set({ active: true }).where(and(eq(sheets.userId, user), eq(sheets.id, sheet)));
+  // A running timer goes on, but its item may not be part of this sheet.
+  await tx.update(sessions).set({ focusProblemId: null, focusStartedAt: null }).where(running(user));
+}
+
+/** Returns false when this is not one of the person's sheets. */
+export function switchSheet(db: Db, user: number, sheet: number): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await lock(tx, user);
+    const found = (await listSheets(tx, user)).find((s) => s.id === sheet);
+    if (found && !found.active) await activate(tx, user, sheet);
+    return found !== undefined;
+  });
+}
+
+export async function renameSheet(db: Db, user: number, sheet: number, name: string): Promise<boolean> {
+  const renamed = await db.update(sheets).set({ name }).where(and(eq(sheets.userId, user), eq(sheets.id, sheet))).returning({ id: sheets.id });
+  return renamed.length > 0;
+}
+
+/** Deletes a sheet and the open items only it holds. Returns false for the active sheet, unless it is the only one. */
+export function deleteSheet(db: Db, user: number, sheet: number): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await lock(tx, user);
+    const all = await listSheets(tx, user);
+    const found = all.find((s) => s.id === sheet);
+    if (!found || (found.active && all.length > 1)) return false;
+    const { merge } = await planMerge(tx, user, [], sheet);
+    await tx.delete(sheets).where(and(eq(sheets.userId, user), eq(sheets.id, sheet)));
+    if (merge.remove.length) await tx.delete(problems).where(and(owned.problems(user), inArray(problems.id, merge.remove)));
+    return true;
+  });
+}
+
 // Plan
 
-async function planMerge(db: Db, user: number, rows: ImportRow[]) {
-  const [existing, attempted] = await Promise.all([listProblems(db, user), finished(db, user)]);
-  return { existing, merge: mergePlan(existing.map((p) => ({ ...p, attempted: attempted.has(p.id) })), rows) };
+/** Where an imported list goes: one of the person's sheets, or a new one. */
+export type Target = { sheet: number } | { name: string; activate: boolean };
+
+async function planMerge(db: Db, user: number, rows: ImportRow[], sheet: number | null) {
+  const [items, placements, done] = await Promise.all([listItems(db, user), listPlacements(db, user), finished(db, user)]);
+  const ids = (list: Placement[]) => new Set(list.map((p) => p.problemId));
+  const places = placements.filter((p) => p.sheetId === sheet);
+  const here = ids(places), elsewhere = ids(placements.filter((p) => p.sheetId !== sheet));
+  const existing = items.map((p) => ({ ...p, attempted: done.has(p.id), here: here.has(p.id), elsewhere: elsewhere.has(p.id) }));
+  return { existing, places, merge: mergePlan(existing, rows) };
 }
 
-export async function previewImport(db: Db, user: number, rows: ImportRow[]) {
-  const { existing, merge } = await planMerge(db, user, rows);
-  const title = new Map(existing.map((p) => [p.id, p.title]));
+/** Returns null when the sheet to update is not one of the person's. */
+export async function previewImport(db: Db, user: number, rows: ImportRow[], target: Target) {
+  const sheet = "sheet" in target ? target.sheet : null;
+  if (sheet !== null && !(await ownsSheet(db, user, sheet))) return null;
+  const { existing, merge } = await planMerge(db, user, rows, sheet);
+  const byId = new Map(existing.map((p) => [p.id, p]));
+  const update = merge.update.filter((u) => byId.get(u.id)!.here).length;
   return {
     add: merge.insert.length,
-    update: merge.update.length,
+    update,
+    /** Known already, from another sheet or from earlier work. */
+    shared: merge.update.length - update,
     archive: merge.archive.length,
-    remove: merge.remove.map((id) => title.get(id)!),
+    leave: merge.leave.length,
+    remove: merge.remove.map((id) => byId.get(id)!.title),
   };
 }
-
-/** New rows need a yes or no. When the list says nothing, that is no. */
-const toRow = (row: ImportRow) => ({ ...row, doneBefore: row.doneBefore ?? false });
 
 const chunk = <T>(list: T[], size = 500) =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
-export async function applyImport(db: Db, user: number, rows: ImportRow[]) {
-  await db.transaction(async (tx) => {
+/** Returns the sheet's ID, or null when the sheet to update is not one of the person's. */
+export function applyImport(db: Db, user: number, rows: ImportRow[], target: Target, now = new Date()): Promise<number | null> {
+  return db.transaction(async (tx) => {
     await lock(tx, user);
-    const { merge } = await planMerge(tx, user, rows);
-    if (merge.remove.length) await tx.delete(problems).where(and(owned.problems(user), inArray(problems.id, merge.remove)));
-    if (merge.archive.length) {
-      await tx.update(problems).set({ day: 0, dayLabel: "Earlier", sprint: null }).where(and(owned.problems(user), inArray(problems.id, merge.archive)));
+    const all = await listSheets(tx, user);
+    let sheet: number;
+    if ("sheet" in target) {
+      if (!all.some((s) => s.id === target.sheet)) return null;
+      sheet = target.sheet;
+    } else {
+      const [made] = await tx.insert(sheets).values({ userId: user, name: target.name, active: false, createdAt: now }).returning({ id: sheets.id });
+      sheet = made.id;
+      if (target.activate || all.length === 0) await activate(tx, user, sheet);
     }
+
+    const { existing, places, merge } = await planMerge(tx, user, rows, sheet);
+    const byId = new Map(existing.map((p) => [p.id, p]));
+    const sprints = new Map(places.map((p) => [p.problemId, p.sprint]));
+    // Every row has a place, so the sheet's places are written afresh.
+    await tx.delete(sheetItems).where(inSheet(user, sheet));
+    if (merge.remove.length) await tx.delete(problems).where(and(owned.problems(user), inArray(problems.id, merge.remove)));
+
+    const details = ({ title, link, topic, difficulty, hint, subject, doneBefore }: ImportRow, id?: number) => {
+      const known = id === undefined ? undefined : byId.get(id);
+      // A list with a progress column decides, so choosing the wrong column can be put right.
+      // It cannot untick what another sheet may have ticked.
+      const ticked = doneBefore === null ? known?.doneBefore : doneBefore || (known?.elsewhere && known.doneBefore);
+      return { userId: user, title, link, topic, difficulty, hint, subject, doneBefore: ticked ?? false };
+    };
+    const placed: { id: number; row: ImportRow }[] = [...merge.update];
     // One statement per batch keeps a large re-import fast over the network.
     for (const part of chunk(merge.update)) {
-      await tx.insert(problems).values(part.map(({ id, row }) => ({ id, userId: user, ...toRow(row) }))).onConflictDoUpdate({
+      await tx.insert(problems).values(part.map(({ id, row }) => ({ id, ...details(row, id) }))).onConflictDoUpdate({
         target: problems.id,
         setWhere: owned.problems(user),
         set: {
-          day: sql`excluded.day`, dayLabel: sql`excluded.day_label`, sort: sql`excluded.sort`,
           title: sql`excluded.title`,
           // A list without these columns must not wipe what is already known.
           link: sql`coalesce(excluded.link, ${problems.link})`, topic: sql`coalesce(excluded.topic, ${problems.topic})`,
           difficulty: sql`coalesce(excluded.difficulty, ${problems.difficulty})`, hint: sql`coalesce(excluded.hint, ${problems.hint})`,
-          subject: sql`coalesce(excluded.subject, ${problems.subject})`, sprint: sql`coalesce(excluded.sprint, ${problems.sprint})`,
-          // A list with a progress column decides, so choosing the wrong column can be put right.
-          ...(part[0].row.doneBefore === null ? {} : { doneBefore: sql`excluded.done_before` }),
+          subject: sql`coalesce(excluded.subject, ${problems.subject})`,
+          doneBefore: sql`excluded.done_before`,
         },
       });
     }
-    for (const part of chunk(merge.insert)) await tx.insert(problems).values(part.map((row) => ({ ...toRow(row), userId: user })));
+    for (const part of chunk(merge.insert)) {
+      const added = await tx.insert(problems).values(part.map((row) => details(row))).returning({ id: problems.id });
+      placed.push(...added.map(({ id }, i) => ({ id, row: part[i] })));
+    }
+    for (const part of chunk(placed)) {
+      await tx.insert(sheetItems).values(part.map(({ id, row }) => ({
+        userId: user, sheetId: sheet, problemId: id, day: row.day, dayLabel: row.dayLabel, sort: row.sort, sprint: row.sprint ?? sprints.get(id) ?? null,
+      })));
+    }
+    return sheet;
   });
 }
 
@@ -224,44 +359,67 @@ export interface ProblemEdit {
   doneBefore: boolean;
 }
 
-/** Adds a problem when `id` is null, otherwise updates it. */
-export async function saveProblem(db: Db, user: number, id: number | null, edit: ProblemEdit) {
-  await db.transaction(async (tx) => {
+/**
+ * Adds an item to a sheet when `id` is null, otherwise updates it. Its place belongs to this sheet, and its
+ * details to every sheet. Returns false when the sheet or the item is not the person's.
+ */
+export function saveProblem(db: Db, user: number, sheet: number, id: number | null, edit: ProblemEdit): Promise<boolean> {
+  return db.transaction(async (tx) => {
     await lock(tx, user);
-    const all = await listProblems(tx, user);
+    if (!(await ownsSheet(tx, user, sheet))) return false;
+    const all = await listProblems(tx, user, sheet);
     const others = all.filter((p) => p.day === edit.day);
-    const dayLabel = others[0]?.dayLabel ?? `Day ${edit.day}`;
     const current = all.find((p) => p.id === id);
     const sort = (current?.day === edit.day ? current.sort : undefined) ?? Math.max(-1, ...others.map((p) => p.sort)) + 1;
-    const values = { ...edit, dayLabel, sort, sprint: others[0]?.sprint ?? null, subject: current?.subject ?? others[0]?.subject ?? null };
-    if (id === null) await tx.insert(problems).values({ ...values, userId: user });
-    else await tx.update(problems).set(values).where(and(owned.problems(user), eq(problems.id, id)));
+    const place = { day: edit.day, dayLabel: others[0]?.dayLabel ?? `Day ${edit.day}`, sort, sprint: others[0]?.sprint ?? null };
+
+    const { title, link, topic, difficulty, hint, doneBefore } = edit;
+    const details = { title, link, topic, difficulty, hint, doneBefore };
+    const subject = others[0]?.subject ?? null;
+    const [saved] = id === null
+      ? await tx.insert(problems).values({ ...details, subject, userId: user }).returning({ id: problems.id })
+      : await tx.update(problems).set({ ...details, subject: sql`coalesce(${problems.subject}, ${subject}::text)` })
+        .where(and(owned.problems(user), eq(problems.id, id))).returning({ id: problems.id });
+    if (!saved) return false;
+    await tx.insert(sheetItems).values({ userId: user, sheetId: sheet, problemId: saved.id, ...place })
+      .onConflictDoUpdate({ target: [sheetItems.sheetId, sheetItems.problemId], set: place });
+    return true;
   });
 }
 
-/** Returns false when there is no such problem, or it has attempts, which are never thrown away. */
-export function deleteProblem(db: Db, user: number, id: number): Promise<boolean> {
+/**
+ * Takes an item out of a sheet, and deletes it once no sheet holds it, unless it is marked done before. The
+ * sheet is null for an item that is in none. Returns false when the item is not there, or has attempts, which are never thrown away.
+ */
+export function deleteProblem(db: Db, user: number, sheet: number | null, id: number): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lock(tx, user);
     const used = await tx.select({ id: attempts.id }).from(attempts).where(and(owned.attempts(user), eq(attempts.problemId, id))).limit(1);
     if (used.length > 0) return false;
+    const held = (await listPlacements(tx, user)).filter((p) => p.problemId === id);
+    if (sheet === null ? held.length > 0 : !held.some((p) => p.sheetId === sheet)) return false;
+    if (sheet !== null) {
+      await tx.delete(sheetItems).where(and(inSheet(user, sheet), eq(sheetItems.problemId, id)));
+      const [item] = await tx.select({ doneBefore: problems.doneBefore }).from(problems).where(and(owned.problems(user), eq(problems.id, id)));
+      if (held.length > 1 || item.doneBefore) return true;
+    }
     const gone = await tx.delete(problems).where(and(owned.problems(user), eq(problems.id, id))).returning({ id: problems.id });
     return gone.length > 0;
   });
 }
 
-/** Swaps the problems of two plan days. The day names and sprints stay where they are. */
-export async function swapDays(db: Db, user: number, a: number, b: number) {
+/** Swaps the problems of two days of a sheet. The day names and sprints stay where they are. */
+export async function swapDays(db: Db, user: number, sheet: number, a: number, b: number) {
   await db.transaction(async (tx) => {
     await lock(tx, user);
-    const all = await listProblems(tx, user);
+    const all = await listProblems(tx, user, sheet);
     const place = (day: number) => {
       const p = all.find((x) => x.day === day);
       return { day, dayLabel: p?.dayLabel ?? `Day ${day}`, sprint: p?.sprint ?? null };
     };
     const move = (from: number, to: number) => {
       const ids = all.filter((p) => p.day === from).map((p) => p.id);
-      return ids.length ? tx.update(problems).set(place(to)).where(and(owned.problems(user), inArray(problems.id, ids))) : null;
+      return ids.length ? tx.update(sheetItems).set(place(to)).where(and(inSheet(user, sheet), inArray(sheetItems.problemId, ids))) : null;
     };
     await move(a, b);
     await move(b, a);
@@ -302,12 +460,14 @@ export async function claimPush(db: Db, user: number, date: string, kind: string
 
 /** Everything worth backing up. Leaves out push keys. */
 export async function exportAll(db: Db, user: number) {
-  const [conf, probs, atts, sess, slots] = await Promise.all([
+  const [conf, lists, placements, items, atts, sess, slots] = await Promise.all([
     db.select().from(settings).where(eq(settings.userId, user)),
-    listProblems(db, user),
+    listSheets(db, user),
+    db.select().from(sheetItems).where(eq(sheetItems.userId, user)).orderBy(asc(sheetItems.sheetId), asc(sheetItems.day), asc(sheetItems.sort)),
+    listItems(db, user),
     db.select().from(attempts).where(owned.attempts(user)).orderBy(asc(attempts.id)),
     db.select().from(sessions).where(owned.sessions(user)).orderBy(asc(sessions.id)),
     db.select().from(dailyChoices).where(eq(dailyChoices.userId, user)).orderBy(asc(dailyChoices.studyDate)),
   ]);
-  return { settings: conf, problems: probs, attempts: atts, sessions: sess, dailyChoices: slots };
+  return { settings: conf, sheets: lists, sheetItems: placements, problems: items, attempts: atts, sessions: sess, dailyChoices: slots };
 }

@@ -13,15 +13,18 @@ vi.mock("@/db", () => ({ getDb: async () => db }));
 const actions = await import("@/app/actions");
 
 const row = { title: "Mine", day: 1, dayLabel: "1", sort: 0, link: null, topic: null, difficulty: null, hint: null, subject: null, sprint: null, doneBefore: null };
+const GONE = "That sheet no longer exists. Reload the page.";
+const NEW = { name: "Mine", activate: true };
 beforeEach(async () => { db = await emptyDb(); token = undefined; });
 
 describe("actions called directly", () => {
   it("refuse someone who is not logged in, every one of them", async () => {
     const calls: { [K in keyof typeof actions]: Parameters<(typeof actions)[K]> } = {
-      logout: [null], startStudy: [null], stopStudy: [null], undoResult: [1], pickSlot: ["evening"], checkImport: [[row]], saveImport: [[row]],
+      logout: [null], startStudy: [null], stopStudy: [null], undoResult: [1], pickSlot: ["evening"], checkImport: [[row], NEW], saveImport: [[row], NEW],
+      switchSheet: [1], renameSheet: [1, "Mine"], deleteSheet: [1],
       logResult: [{ problemId: 1, outcome: "alone", confidence: 3, note: "" }],
-      saveProblem: [null, { title: "Mine", day: 1, link: "", topic: "", difficulty: null, hint: "", doneBefore: false }],
-      deleteProblem: [1], swapDays: [1, 2], setStartDate: ["2027-01-01"], removeSubscription: ["https://push/two"], sendTest: [],
+      saveProblem: [1, null, { title: "Mine", day: 1, link: "", topic: "", difficulty: null, hint: "", doneBefore: false }],
+      deleteProblem: [1, 1], swapDays: [1, 1, 2], setStartDate: ["2027-01-01"], removeSubscription: ["https://push/two"], sendTest: [],
       saveSubscription: [{ endpoint: "https://fcm.googleapis.com/two", keys: { p256dh: "a", auth: "b" } }],
       setSignups: [true], setBlocked: [2, true],
     };
@@ -38,9 +41,41 @@ describe("actions called directly", () => {
   });
   it("write to the account that is logged in", async () => {
     token = await accounts.createLogin(db, 2);
-    await actions.saveImport([row]);
+    await actions.saveImport([row], NEW);
     expect(await store.listProblems(db, 2)).toHaveLength(1);
     expect(await store.listProblems(db, 1)).toHaveLength(0);
+  });
+  it("refuse another person's sheet", async () => {
+    const theirs = (await store.applyImport(db, 1, [row], NEW))!;
+    token = await accounts.createLogin(db, 2);
+    const edit = { title: "Hacked", day: 1, link: "", topic: "", difficulty: null, hint: "", doneBefore: false };
+    expect(await actions.checkImport([row], { sheet: theirs })).toEqual({ ok: false, message: GONE });
+    await expect(actions.saveImport([row], { sheet: theirs })).rejects.toThrow();
+    expect(await actions.saveProblem(theirs, null, edit)).toBe(GONE);
+    expect(await actions.switchSheet(theirs)).toBe(GONE);
+    expect(await actions.renameSheet(theirs, "Hacked")).toBe(GONE);
+    expect(await actions.deleteSheet(theirs)).toBe(GONE);
+    expect(await store.listSheets(db, 1)).toEqual([{ id: theirs, name: "Mine", active: true }]);
+  });
+  it("ask for a sheet name that fits", async () => {
+    token = await accounts.createLogin(db, 2);
+    for (const name of ["", "   ", "x".repeat(61)]) {
+      expect(await actions.checkImport([row], { name, activate: true }), name).toMatchObject({ ok: false });
+      await expect(actions.saveImport([row], { name, activate: true }), name).rejects.toThrow();
+    }
+    const sheet = await actions.saveImport([row], { name: "  Spring ", activate: true });
+    expect(await actions.renameSheet(sheet, " ")).toBe("Give the sheet a name.");
+    expect(await actions.renameSheet(sheet, " Autumn ")).toBeNull();
+    expect((await store.listSheets(db, 2)).map((s) => s.name)).toEqual(["Autumn"]);
+  });
+  it("switch and delete a person's own sheets", async () => {
+    token = await accounts.createLogin(db, 2);
+    const one = await actions.saveImport([row], NEW);
+    const two = await actions.saveImport([row], { name: "Two", activate: false });
+    expect(await actions.deleteSheet(one)).toBe("Make another sheet active first, then delete this one.");
+    expect(await actions.switchSheet(two)).toBeNull();
+    expect(await actions.deleteSheet(one)).toBeNull();
+    expect(await store.listSheets(db, 2)).toEqual([{ id: two, name: "Two", active: true }]);
   });
   it("accept push addresses only from real push services", async () => {
     token = await accounts.createLogin(db, 2);

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as store from "@/db/store";
 import type { Db } from "@/db/store";
 import type { ImportRow } from "@/lib/import/parse";
-import { emptyDb } from "./testDb";
+import { activeSheet, emptyDb, importList } from "./testDb";
 
 const A = 1, B = 2;
 const T = new Date("2027-01-01T19:00:00+05:30");
@@ -18,7 +18,7 @@ const log = (user: number, problemId: number) => store.logAttempt(db, user, { pr
 /** A has a plan, a finished set, a running timer, a slot and a start date. B has nothing. */
 beforeEach(async () => {
   db = await emptyDb();
-  await store.applyImport(db, A, [row(1, "X"), row(1, "Y"), row(2, "Z")]);
+  await importList(db, A, [row(1, "X"), row(1, "Y"), row(2, "Z")]);
   a = await ids(A);
   await log(A, a.X);
   await log(A, a.Y);
@@ -30,23 +30,23 @@ beforeEach(async () => {
 
 describe("a second person", () => {
   it("sees none of the first person's data", async () => {
-    expect(await store.loadAll(db, B)).toMatchObject({ problems: [], attempts: [], sessions: [], active: null });
-    expect(await store.exportAll(db, B)).toEqual({ settings: [], problems: [], attempts: [], sessions: [], dailyChoices: [] });
+    expect(await store.loadAll(db, B)).toMatchObject({ sheets: [], items: [], placements: [], problems: [], attempts: [], sessions: [], active: null });
+    expect(await store.exportAll(db, B)).toEqual({ settings: [], sheets: [], sheetItems: [], problems: [], attempts: [], sessions: [], dailyChoices: [] });
     expect(await store.getSlot(db, B, "2027-01-01")).toBeNull();
   });
   it("cannot log, undo, edit or delete the first person's problems", async () => {
     expect(await log(B, a.Z)).toBe(false);
     await store.undoAttempt(db, B, a.X, T);
-    await store.saveProblem(db, B, a.Z, { title: "Hacked", day: 9, link: null, topic: null, difficulty: null, hint: null, doneBefore: false });
-    expect(await store.deleteProblem(db, B, a.Z)).toBe(false);
+    await store.saveProblem(db, B, (await activeSheet(db, A))!, a.Z, { title: "Hacked", day: 9, link: null, topic: null, difficulty: null, hint: null, doneBefore: false });
+    expect(await store.deleteProblem(db, B, await activeSheet(db, B), a.Z)).toBe(false);
     await store.startSession(db, B, a.Z, T);
     expect((await store.loadAll(db, B)).active?.focusProblemId ?? null).toBeNull();
     expect(await snapshot()).toBe(before);
   });
   it("can use the same titles and links without touching the first person's rows", async () => {
-    await store.applyImport(db, B, [row(1, "X"), row(1, "Y")]);
-    await store.applyImport(db, B, [row(1, "Y"), row(2, "X"), row(3, "W")]);
-    await store.swapDays(db, B, 1, 2);
+    await importList(db, B, [row(1, "X"), row(1, "Y")]);
+    await importList(db, B, [row(1, "Y"), row(2, "X"), row(3, "W")]);
+    await store.swapDays(db, B, (await activeSheet(db, B))!, 1, 2);
     const b = await ids(B);
     expect(Object.values(b).some((id) => Object.values(a).includes(id))).toBe(false);
     await log(B, b.X);

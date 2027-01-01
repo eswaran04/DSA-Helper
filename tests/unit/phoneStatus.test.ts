@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as store from "@/db/store";
 import type { Db } from "@/db/store";
 import { phoneStatus } from "@/lib/phoneStatus";
-import { problems } from "@/db/schema";
-import { emptyDb } from "./testDb";
+import { emptyDb, importList } from "./testDb";
 
 const OWNER = 1;
 const noon = new Date("2027-01-04T12:00:00+05:30");
@@ -11,10 +10,10 @@ let db: Db;
 
 /** Adds items to the owner's plan and returns their IDs. */
 async function plan(...items: { day: number; title: string; doneBefore?: boolean }[]) {
-  const rows = await db.insert(problems).values(items.map((p, sort) => ({
-    userId: OWNER, dayLabel: `Day ${p.day}`, sort, link: `https://x.com/${sort}`, difficulty: "Basic", ...p,
-  }))).returning({ id: problems.id });
-  return rows.map((r) => r.id);
+  await importList(db, OWNER, items.map((p, sort) => ({
+    dayLabel: `Day ${p.day}`, sort, link: `https://x.com/${sort}`, difficulty: "Basic", topic: null, hint: null, subject: null, sprint: null, doneBefore: null, ...p,
+  })));
+  return (await store.listProblems(db, OWNER)).map((p) => p.id);
 }
 const finish = (problemId: number, at = noon) => store.logAttempt(db, OWNER, { problemId, outcome: "alone", confidence: 3, note: null }, at);
 const status = async (at = noon) => phoneStatus(await store.loadAll(db, OWNER), at);

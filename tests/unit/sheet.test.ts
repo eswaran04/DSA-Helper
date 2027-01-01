@@ -4,7 +4,7 @@ import type { Db } from "@/db/store";
 import { buildRows, guessMapping, parseTable, progressColumns } from "@/lib/import/parse";
 import { buildOverview } from "@/lib/overview";
 import { isLesson, subjectOf, topicsOf } from "@/lib/subjects";
-import { emptyDb } from "./testDb";
+import { activeSheet, emptyDb, importList, previewList } from "./testDb";
 
 const SHEET = `Name,Url,Subject,Difficulty,Topics,Sprint,Day,Asha,Ravi
 Linear Search,https://x.org/practice/dsa/linear-search,dsa,Basic,Arrays,1,1,Completed,Completed
@@ -44,7 +44,7 @@ describe("reading a shared sheet", () => {
 
 describe("work finished before the app", () => {
   it("is skipped by the plan and counted as done, without XP or a streak", async () => {
-    await store.applyImport(db, ME, rows(RAVI));
+    await importList(db, ME, rows(RAVI));
     const o = await view();
     expect(o.plan).toMatchObject({ state: "active", day: 2 });
     expect(o.plan.problems.map((p) => p.title)).toEqual(["3 Sum"]);
@@ -53,37 +53,37 @@ describe("work finished before the app", () => {
     expect(o.topics).toEqual([{ name: "Arrays", done: 2, total: 3 }, { name: "Hashing", done: 1, total: 1 }]);
   });
   it("lets the last open item finish the day", async () => {
-    await store.applyImport(db, ME, rows(RAVI));
+    await importList(db, ME, rows(RAVI));
     await log("3 Sum");
     expect((await store.loadAll(db, ME)).attempts[0].completedSet).toBe(true);
     expect((await view()).plan).toMatchObject({ state: "setDone", day: 2 });
   });
   it("can be corrected by importing with another column, but not wiped by a list without one", async () => {
-    await store.applyImport(db, ME, rows(RAVI));
-    await store.applyImport(db, ME, rows());
+    await importList(db, ME, rows(RAVI));
+    await importList(db, ME, rows());
     expect((await view()).done.size).toBe(3);
-    await store.applyImport(db, ME, rows(7));
+    await importList(db, ME, rows(7));
     expect((await view()).done.size).toBe(1);
   });
   it("is kept when a later list drops it", async () => {
-    await store.applyImport(db, ME, rows(RAVI));
-    const preview = await store.previewImport(db, ME, rows().slice(3));
+    await importList(db, ME, rows(RAVI));
+    const preview = await previewList(db, ME, rows().slice(3));
     expect(preview).toMatchObject({ add: 0, update: 2, archive: 3, remove: [] });
   });
 });
 
 describe("sprints", () => {
   it("fill in on a plan imported before they existed", async () => {
-    await store.applyImport(db, ME, rows().map((r) => ({ ...r, subject: null, sprint: null })));
+    await importList(db, ME, rows().map((r) => ({ ...r, subject: null, sprint: null })));
     await log("Two Sum");
-    expect(await store.previewImport(db, ME, rows())).toMatchObject({ add: 0, update: 5, archive: 0, remove: [] });
-    await store.applyImport(db, ME, rows());
+    expect(await previewList(db, ME, rows())).toMatchObject({ add: 0, update: 5, archive: 0, remove: [] });
+    await importList(db, ME, rows());
     expect((await store.listProblems(db, ME)).map((p) => p.sprint)).toEqual([1, 1, 1, 1, 2]);
     expect((await store.loadAll(db, ME)).attempts).toHaveLength(1);
   });
   it("stay with the day when two days swap", async () => {
-    await store.applyImport(db, ME, rows());
-    await store.swapDays(db, ME, 2, 3);
+    await importList(db, ME, rows());
+    await store.swapDays(db, ME, (await activeSheet(db, ME))!, 2, 3);
     const all = await store.listProblems(db, ME);
     expect(all.find((p) => p.title === "Process Basics")).toMatchObject({ day: 2, dayLabel: "Day 2", sprint: 1 });
     expect(all.find((p) => p.title === "3 Sum")).toMatchObject({ day: 3, dayLabel: "Day 3", sprint: 2 });

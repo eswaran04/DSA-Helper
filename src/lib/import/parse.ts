@@ -51,6 +51,16 @@ export function parseTable(text: string): { headers: string[]; rows: string[][] 
   return { headers: headers.map((h) => h.trim()), rows };
 }
 
+export const SHEET_NAME_MAX = 60;
+
+/** A name for a new sheet: what its plan column says when every row agrees, or the file's name. */
+export function suggestName(table: { headers: string[]; rows: string[][] }, file: string | null): string {
+  const at = table.headers.findIndex((h) => h.toLowerCase() === "plan");
+  const plans = new Set(at < 0 ? [] : table.rows.filter((r) => r.some((c) => c.trim())).map((r) => (r[at] ?? "").trim()));
+  const name = (plans.size === 1 ? [...plans][0] : "") || (file ?? "").replace(/\.[^.]+$/, "");
+  return name.trim().slice(0, SHEET_NAME_MAX).trim();
+}
+
 export function guessMapping(headers: string[]): Mapping {
   const keys = headers.map((h) => h.toLowerCase().replace(/[^a-z]/g, ""));
   const mapping: Mapping = {};

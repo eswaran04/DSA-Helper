@@ -37,7 +37,7 @@ export default async function ProgressPage() {
   const stats = [
     [plural(streak.totalDays, "day"), "shown up in total"],
     [plural(streak.best, "day"), "longest streak"],
-    [`${o.done.size} of ${data.problems.length}`, "items done"],
+    [`${o.done.size} of ${data.items.length}`, "items done"],
     [duration(minutes), "studied"],
   ];
 
