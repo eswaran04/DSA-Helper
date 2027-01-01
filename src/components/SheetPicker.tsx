@@ -60,7 +60,7 @@ export function SheetPicker({ sheets, open }: { sheets: SheetSummary[]; open: Sh
           <button className="btn-text" disabled={pending} onClick={() => setRenaming(true)}>Rename</button>
           {(!open.active || sheets.length === 1) && (
             <button className="btn-text text-danger" disabled={pending} onClick={() => {
-              if (!confirm(`Delete the sheet "${open.name}"? Open items that are in no other sheet are deleted with it. Your results stay.`)) return;
+              if (!confirm(`Delete the sheet "${open.name}"? Open items that are in no other sheet are deleted with it, except those with a board. Your results stay.`)) return;
               run(async () => {
                 if (await report(deleteSheet(open.id))) router.push("/plan");
               });

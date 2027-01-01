@@ -178,9 +178,10 @@ export async function saveProblem(sheetId: number, problemId: number | null, edi
 export async function deleteProblem(sheetId: number | null, problemId: number): Promise<string | null> {
   const [sheet, target] = z.tuple([id.nullable(), id]).parse([sheetId, problemId]);
   const { db, user } = await open();
-  const gone = await store.deleteProblem(db, user, sheet, target);
+  const result = await store.deleteProblem(db, user, sheet, target);
   refreshAll();
-  return gone ? null : "This problem has results, so it stays in your history.";
+  if (result === "board") return "This problem has a board. Clear the board first, then delete it.";
+  return result === "deleted" ? null : "This problem has results, so it stays in your history.";
 }
 
 export async function swapDays(sheetId: number, a: number, b: number) {

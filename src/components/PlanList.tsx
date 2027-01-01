@@ -4,6 +4,7 @@ import { useDeferredValue, useId, useMemo, useState } from "react";
 import { deleteProblem, saveProblem, swapDays } from "@/app/actions";
 import { stationsOf, subjectsIn } from "@/lib/stations";
 import type { Subject } from "@/lib/subjects";
+import { BoardLink } from "./BoardLink";
 import { useRun } from "./hooks";
 import { RouteMap } from "./RouteMap";
 import { SubjectIcon, SubjectSign } from "./Subject";
@@ -22,6 +23,8 @@ export interface PlanItem {
   /** Tells apart subjects that share the "other" colour. */
   subjectName: string;
   lesson: boolean;
+  /** Something is on its board. */
+  board: boolean;
 }
 
 export interface PlanDay {
@@ -89,9 +92,9 @@ function EditForm({ sheet, item, day, onClose }: { sheet: number; item: PlanItem
 
 const PAGE = 60;
 
-function ItemRow({ sheet, item, place }: { sheet: number; item: PlanItem; place?: string }) {
+function ItemRow({ sheet, item, place }: { sheet: number | null; item: PlanItem; place?: string }) {
   const [editing, setEditing] = useState(false);
-  if (editing) return <li className="py-2"><EditForm sheet={sheet} item={item} day={item.day} onClose={() => setEditing(false)} /></li>;
+  if (editing && sheet !== null) return <li className="py-2"><EditForm sheet={sheet} item={item} day={item.day} onClose={() => setEditing(false)} /></li>;
   return (
     <li data-subject={item.subject} className="flex items-center gap-3 py-1.5">
       <span aria-hidden="true" className={`flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-mark ${item.done ? "bg-mark text-surface" : "text-mark"}`}>
@@ -101,7 +104,8 @@ function ItemRow({ sheet, item, place }: { sheet: number; item: PlanItem; place?
         {item.link ? <a href={item.link} target="_blank" rel="noreferrer" className="link font-semibold">{item.title}</a> : <span className="font-semibold">{item.title}</span>}
         <span className="block text-sm text-muted">{[place, item.lesson ? "Lesson" : "Problem", item.difficulty, item.topic?.replaceAll(" | ", ", "), item.done && "done"].filter(Boolean).join(" · ")}</span>
       </span>
-      <button className="btn-text shrink-0" aria-label={`Edit ${item.title}`} onClick={() => setEditing(true)}>Edit</button>
+      <BoardLink item={item.id} title={item.title} filled={item.board} className="btn-text shrink-0 gap-1.5" />
+      {sheet !== null && <button className="btn-text shrink-0" aria-label={`Edit ${item.title}`} onClick={() => setEditing(true)}>Edit</button>}
     </li>
   );
 }
@@ -113,8 +117,8 @@ function Meter({ done, total }: { done: number; total: number }) {
 const doneIn = (items: PlanItem[]) => items.filter((i) => i.done).length;
 
 interface Props {
-  /** The sheet that is open. Every change is made to this one. */
-  sheet: number;
+  /** The sheet that is open. Every change is made to this one. Null when none is left, and then only earlier items are listed. */
+  sheet: number | null;
   days: PlanDay[];
   currentDay: number | null;
   subjects: { subject: Subject; done: number; total: number }[];
@@ -179,7 +183,7 @@ export function PlanList({ sheet, days, currentDay, subjects }: Props) {
         {open && (
           <div className="pb-4">
             <ul>{d.items.map((i) => <ItemRow key={i.id} sheet={sheet} item={i} />)}</ul>
-            {d.day > 0 && (adding === d.day ? <EditForm sheet={sheet} item={null} day={d.day} onClose={() => setAdding(null)} /> : (
+            {d.day > 0 && sheet !== null && (adding === d.day ? <EditForm sheet={sheet} item={null} day={d.day} onClose={() => setAdding(null)} /> : (
               <div className="flex flex-wrap gap-x-4 pt-1">
                 <button className="btn-text" onClick={() => setAdding(d.day)}>Add an item</button>
                 {before && <button className="btn-text" disabled={pending} onClick={() => run(() => swapDays(sheet, d.day, before.day))}>Swap with {before.label}</button>}

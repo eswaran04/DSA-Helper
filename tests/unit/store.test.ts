@@ -135,8 +135,8 @@ describe("plan edits", () => {
   it("refuses to delete a problem with attempts", async () => {
     const id = await seed();
     await log(id.A);
-    expect(await store.deleteProblem(db, ME, await activeSheet(db, ME), id.A)).toBe(false);
-    expect(await store.deleteProblem(db, ME, await activeSheet(db, ME), id.C)).toBe(true);
+    expect(await store.deleteProblem(db, ME, await activeSheet(db, ME), id.A)).toBe("kept");
+    expect(await store.deleteProblem(db, ME, await activeSheet(db, ME), id.C)).toBe("deleted");
   });
   it("swaps two plan days", async () => {
     await seed();

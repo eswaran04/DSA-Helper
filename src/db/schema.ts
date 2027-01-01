@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
-import { boolean, date, foreignKey, index, integer, pgTable, primaryKey, serial, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, customType, date, foreignKey, index, integer, json, pgTable, primaryKey, serial, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
+import type { BoardElement } from "@/lib/board/scene";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
+const bytea = customType<{ data: Uint8Array }>({ dataType: () => "bytea", toDriver: (v) => Buffer.from(v) });
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -144,3 +146,33 @@ export const pushLog = pgTable("push_log", {
   kind: text("kind").notNull(),
   sentAt: at("sent_at").notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.studyDate, t.kind] })]);
+
+/** One drawing per item. Opening a board creates nothing, and an empty one is deleted. */
+export const boards = pgTable("boards", {
+  userId: owner(),
+  problemId: integer("problem_id").primaryKey(),
+  /** New and random on every save, so an old tab can never pass for a current one. */
+  version: text("version").notNull(),
+  /** Not jsonb, which refuses null characters and half emojis. Pasted text can hold both. */
+  elements: json("elements").$type<BoardElement[]>().notNull(),
+  background: text("background"),
+  updatedAt: at("updated_at").notNull(),
+}, (t) => [
+  index("boards_user").on(t.userId),
+  foreignKey({ name: "boards_own_problem", columns: [t.userId, t.problemId], foreignColumns: [problems.userId, problems.id] }).onDelete("restrict"),
+]);
+
+export const boardImages = pgTable("board_images", {
+  userId: owner(),
+  problemId: integer("problem_id").notNull(),
+  /** Excalidraw's ID, a hash of what is in the image. */
+  fileId: text("file_id").notNull(),
+  mimeType: text("mime_type").notNull(),
+  bytes: bytea("bytes").notNull(),
+  createdAt: at("created_at").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.problemId, t.fileId] }),
+  index("board_images_user").on(t.userId),
+  // An upload that never reached a board must not keep its item from being deleted.
+  foreignKey({ name: "board_images_own_problem", columns: [t.userId, t.problemId], foreignColumns: [problems.userId, problems.id] }).onDelete("cascade"),
+]);

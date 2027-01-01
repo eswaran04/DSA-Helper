@@ -8,6 +8,8 @@ import { mergePlan } from "@/lib/import/merge";
 import type { ImportRow } from "@/lib/import/parse";
 import type { Slot } from "@/lib/push/decide";
 import { problemsIn } from "@/lib/sheets";
+import { boardIds } from "./boards";
+import { lock } from "./lock";
 import * as schema from "./schema";
 import { attempts, dailyChoices, problems, pushLog, pushSubscriptions, sessions, settings, sheetItems, sheets } from "./schema";
 
@@ -39,6 +41,8 @@ export interface Loaded {
   attempts: (Attempt & { note: string | null })[];
   sessions: Session[];
   active: ActiveSession | null;
+  /** The items that have something on their board. The drawings are loaded one at a time, because they are large. */
+  boards: number[];
 }
 
 const owned = { problems: (u: number) => eq(problems.userId, u), attempts: (u: number) => eq(attempts.userId, u), sessions: (u: number) => eq(sessions.userId, u) };
@@ -72,7 +76,7 @@ export async function listProblems(db: Db, user: number, sheet?: number): Promis
 }
 
 export async function loadAll(db: Db, user: number): Promise<Loaded> {
-  const [conf, items, lists, placements, atts, sess] = await Promise.all([
+  const [conf, items, lists, placements, atts, sess, boards] = await Promise.all([
     db.select().from(settings).where(eq(settings.userId, user)),
     listItems(db, user),
     listSheets(db, user),
@@ -82,6 +86,7 @@ export async function loadAll(db: Db, user: number): Promise<Loaded> {
       confidence: attempts.confidence, completedSet: attempts.completedSet, note: attempts.note,
     }).from(attempts).where(owned.attempts(user)).orderBy(asc(attempts.studyDate), asc(attempts.id)),
     db.select().from(sessions).where(owned.sessions(user)).orderBy(asc(sessions.id)),
+    boardIds(db, user),
   ]);
   return {
     startDate: conf[0]?.startDate ?? DEFAULT_START,
@@ -90,6 +95,7 @@ export async function loadAll(db: Db, user: number): Promise<Loaded> {
     attempts: atts,
     sessions: sess.filter((s) => s.endedAt).map((s) => ({ studyDate: s.studyDate, minutes: s.minutes ?? 0 })),
     active: sess.find((s) => !s.endedAt) ?? null,
+    boards,
   };
 }
 
@@ -101,9 +107,6 @@ async function finished(db: Db, user: number): Promise<Set<number>> {
   ]);
   return new Set([...logged, ...before].map((r) => r.id));
 }
-
-/** Holds one lock per person for the transaction, so two of their devices cannot interleave changes. */
-const lock = (tx: Db, user: number) => tx.execute(sql`select pg_advisory_xact_lock(4242, ${user}::int)`);
 
 export async function setStartDate(db: Db, user: number, startDate: string) {
   await db.insert(settings).values({ userId: user, startDate }).onConflictDoUpdate({ target: settings.userId, set: { startDate } });
@@ -242,7 +245,7 @@ export async function renameSheet(db: Db, user: number, sheet: number, name: str
   return renamed.length > 0;
 }
 
-/** Deletes a sheet and the open items only it holds. Returns false for the active sheet, unless it is the only one. */
+/** Deletes a sheet and the open items only it holds, except those with a board. Returns false for the active sheet, unless it is the only one. */
 export function deleteSheet(db: Db, user: number, sheet: number): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lock(tx, user);
@@ -262,11 +265,12 @@ export function deleteSheet(db: Db, user: number, sheet: number): Promise<boolea
 export type Target = { sheet: number } | { name: string; activate: boolean };
 
 async function planMerge(db: Db, user: number, rows: ImportRow[], sheet: number | null) {
-  const [items, placements, done] = await Promise.all([listItems(db, user), listPlacements(db, user), finished(db, user)]);
+  const [items, placements, done, boards] = await Promise.all([listItems(db, user), listPlacements(db, user), finished(db, user), boardIds(db, user)]);
+  const keep = new Set([...done, ...boards]);
   const ids = (list: Placement[]) => new Set(list.map((p) => p.problemId));
   const places = placements.filter((p) => p.sheetId === sheet);
   const here = ids(places), elsewhere = ids(placements.filter((p) => p.sheetId !== sheet));
-  const existing = items.map((p) => ({ ...p, attempted: done.has(p.id), here: here.has(p.id), elsewhere: elsewhere.has(p.id) }));
+  const existing = items.map((p) => ({ ...p, keep: keep.has(p.id), here: here.has(p.id), elsewhere: elsewhere.has(p.id) }));
   return { existing, places, merge: mergePlan(existing, rows) };
 }
 
@@ -389,22 +393,24 @@ export function saveProblem(db: Db, user: number, sheet: number, id: number | nu
 
 /**
  * Takes an item out of a sheet, and deletes it once no sheet holds it, unless it is marked done before. The
- * sheet is null for an item that is in none. Returns false when the item is not there, or has attempts, which are never thrown away.
+ * sheet is null for an item that is in none. Results and boards are never thrown away: "board" means it has one,
+ * and "kept" that it has results or is not there.
  */
-export function deleteProblem(db: Db, user: number, sheet: number | null, id: number): Promise<boolean> {
+export function deleteProblem(db: Db, user: number, sheet: number | null, id: number): Promise<"deleted" | "kept" | "board"> {
   return db.transaction(async (tx) => {
     await lock(tx, user);
     const used = await tx.select({ id: attempts.id }).from(attempts).where(and(owned.attempts(user), eq(attempts.problemId, id))).limit(1);
-    if (used.length > 0) return false;
+    if (used.length > 0) return "kept";
+    if ((await boardIds(tx, user)).includes(id)) return "board";
     const held = (await listPlacements(tx, user)).filter((p) => p.problemId === id);
-    if (sheet === null ? held.length > 0 : !held.some((p) => p.sheetId === sheet)) return false;
+    if (sheet === null ? held.length > 0 : !held.some((p) => p.sheetId === sheet)) return "kept";
     if (sheet !== null) {
       await tx.delete(sheetItems).where(and(inSheet(user, sheet), eq(sheetItems.problemId, id)));
       const [item] = await tx.select({ doneBefore: problems.doneBefore }).from(problems).where(and(owned.problems(user), eq(problems.id, id)));
-      if (held.length > 1 || item.doneBefore) return true;
+      if (held.length > 1 || item.doneBefore) return "deleted";
     }
     const gone = await tx.delete(problems).where(and(owned.problems(user), eq(problems.id, id))).returning({ id: problems.id });
-    return gone.length > 0;
+    return gone.length > 0 ? "deleted" : "kept";
   });
 }
 

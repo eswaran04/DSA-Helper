@@ -28,7 +28,7 @@ export default async function SettingsPage() {
       <StartDate value={o.startDate} />
       <section className="card">
         <h2 className="h2">Your data</h2>
-        <p className="mt-1 text-sm text-muted">Download your plan, results and study time as one JSON file.</p>
+        <p className="mt-1 text-sm text-muted">Download your plan, results, study time and boards as one JSON file.</p>
         <a href="/api/export" download className="btn btn-quiet mt-3">Download a backup</a>
       </section>
       {admin && (

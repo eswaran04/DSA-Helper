@@ -203,7 +203,7 @@ export function ImportPanel({ startOpen, sheets }: { startOpen: boolean; sheets:
         <div className="rounded-2xl bg-mark-soft p-4 text-sm" role="status">
           <p>{[plural(check.add, "new item"), check.shared > 0 && `${plural(check.shared, "item")} you already have`, updating && `${check.update} matched to what is in this sheet`].filter(Boolean).join(", ")}.</p>
           {check.leave > 0 && <p className="mt-1">{plural(check.leave, "item")} will leave this sheet and stay in another.</p>}
-          {check.archive > 0 && <p className="mt-1">{plural(check.archive, "item")} you finished {check.archive === 1 ? "is" : "are"} not in this list. The results stay in your history.</p>}
+          {check.archive > 0 && <p className="mt-1">{plural(check.archive, "item")} with results or a board {check.archive === 1 ? "is not in this list. It is" : "are not in this list. They are"} kept.</p>}
           {check.remove.length > 0 && (
             <p className="mt-1"><strong>{plural(check.remove.length, "untouched item")} will be removed:</strong> {check.remove.slice(0, 5).join(", ")}{check.remove.length > 5 ? ` and ${check.remove.length - 5} more` : ""}.</p>
           )}

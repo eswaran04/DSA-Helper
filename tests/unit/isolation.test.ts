@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import * as boards from "@/db/boards";
 import * as store from "@/db/store";
 import type { Db } from "@/db/store";
 import type { ImportRow } from "@/lib/import/parse";
@@ -38,10 +40,28 @@ describe("a second person", () => {
     expect(await log(B, a.Z)).toBe(false);
     await store.undoAttempt(db, B, a.X, T);
     await store.saveProblem(db, B, (await activeSheet(db, A))!, a.Z, { title: "Hacked", day: 9, link: null, topic: null, difficulty: null, hint: null, doneBefore: false });
-    expect(await store.deleteProblem(db, B, await activeSheet(db, B), a.Z)).toBe(false);
+    expect(await store.deleteProblem(db, B, await activeSheet(db, B), a.Z)).toBe("kept");
     await store.startSession(db, B, a.Z, T);
     expect((await store.loadAll(db, B)).active?.focusProblemId ?? null).toBeNull();
     expect(await snapshot()).toBe(before);
+  });
+  it("cannot read or write the first person's board or images", async () => {
+    const PNG = { mimeType: "image/png", bytes: new Uint8Array([1, 2]) };
+    await boards.saveImage(db, A, a.Z, "f1", PNG);
+    await boards.saveBoard(db, A, a.Z, { base: null, version: crypto.randomUUID(), elements: [{ id: "p", type: "image", fileId: "f1" }], background: null });
+    const mine = await boards.loadBoard(db, A, a.Z);
+
+    expect(await boards.loadBoard(db, B, a.Z)).toBeNull();
+    expect(await boards.findItem(db, B, a.Z)).toBeNull();
+    expect(await boards.saveBoard(db, B, a.Z, { base: mine!.version, version: crypto.randomUUID(), elements: [], background: null })).toEqual({ status: "gone" });
+    expect(await boards.loadImage(db, B, a.Z, "f1")).toBeNull();
+    expect(await boards.saveImage(db, B, a.Z, "f9", PNG)).toBe("gone");
+    expect(await boards.boardIds(db, B)).toEqual([]);
+    // Y has no board, so only the link between item and owner can refuse these.
+    await expect(db.execute(sql`insert into boards values (${B}, ${a.Y}, 'v', '[]', null, now())`)).rejects.toThrow();
+    await expect(db.execute(sql`insert into board_images values (${B}, ${a.Y}, 'f', 'image/png', '', now())`)).rejects.toThrow();
+    expect(await boards.loadBoard(db, A, a.Z)).toEqual(mine);
+    expect(await boards.loadImage(db, A, a.Z, "f1")).not.toBeNull();
   });
   it("can use the same titles and links without touching the first person's rows", async () => {
     await importList(db, B, [row(1, "X"), row(1, "Y")]);

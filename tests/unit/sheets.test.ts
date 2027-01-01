@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { loadBoard, saveBoard } from "@/db/boards";
 import * as store from "@/db/store";
 import type { Db } from "@/db/store";
 import type { ImportRow } from "@/lib/import/parse";
@@ -182,24 +183,24 @@ describe("editing one sheet", () => {
     expect(await titles(a)).toEqual(["1 X", "1 Y", "2 W"]);
   });
   it("deletes from that sheet, and from the library only when no sheet is left", async () => {
-    expect(await store.deleteProblem(db, ME, a, id.Y)).toBe(true);
+    expect(await store.deleteProblem(db, ME, a, id.Y)).toBe("deleted");
     expect(await titles(a)).toEqual(["1 X", "2 W"]);
     expect(await library()).toContain("Y");
-    expect(await store.deleteProblem(db, ME, b, id.Y)).toBe(true);
+    expect(await store.deleteProblem(db, ME, b, id.Y)).toBe("deleted");
     expect(await library()).not.toContain("Y");
   });
   it("keeps an item that is marked done before as earlier work", async () => {
     await store.saveProblem(db, ME, a, id.X, { ...edit, title: "X", doneBefore: true });
-    expect(await store.deleteProblem(db, ME, a, id.X)).toBe(true);
+    expect(await store.deleteProblem(db, ME, a, id.X)).toBe("deleted");
     expect(unplaced(await store.loadAll(db, ME)).map((p) => p.title)).toEqual(["X"]);
   });
   it("can delete earlier work once its result is undone", async () => {
     await log("X");
     await store.applyImport(db, ME, [row(1, "Y")], { sheet: a });
-    expect(await store.deleteProblem(db, ME, null, id.X)).toBe(false);
+    expect(await store.deleteProblem(db, ME, null, id.X)).toBe("kept");
     await store.undoAttempt(db, ME, id.X, T);
-    expect(await store.deleteProblem(db, ME, null, id.X)).toBe(true);
-    expect(await store.deleteProblem(db, ME, null, id.Y)).toBe(false);
+    expect(await store.deleteProblem(db, ME, null, id.X)).toBe("deleted");
+    expect(await store.deleteProblem(db, ME, null, id.Y)).toBe("kept");
   });
 });
 
@@ -222,6 +223,41 @@ describe("renaming and deleting a sheet", () => {
   });
 });
 
+// P and Q are only in B, and have no results.
+describe("an item with a board", () => {
+  const draw = async (title: string, elements = [{ id: "s", type: "freedraw" }]) =>
+    saveBoard(db, ME, id[title], { base: (await loadBoard(db, ME, id[title]))!.version, version: crypto.randomUUID(), elements, background: null });
+
+  it("is kept by an import, which still removes one without", async () => {
+    await draw("P");
+    const list = [row(2, "Y"), row(2, "W")];
+    expect(await store.previewImport(db, ME, list, { sheet: b })).toMatchObject({ archive: 1, remove: ["Q"] });
+    await store.applyImport(db, ME, list, { sheet: b });
+    expect(unplaced(await store.loadAll(db, ME)).map((p) => p.title)).toEqual(["P"]);
+    expect((await loadBoard(db, ME, id.P))!.elements).toHaveLength(1);
+    expect((await overview()).done.has(id.P)).toBe(false);
+  });
+  it("is kept when its sheet is deleted", async () => {
+    await draw("P");
+    expect(await store.deleteSheet(db, ME, b)).toBe(true);
+    expect(await library()).toEqual(["P", "W", "X", "Y"]);
+  });
+  it("can be deleted by hand only after the board is cleared", async () => {
+    await draw("P");
+    expect(await store.deleteProblem(db, ME, b, id.P)).toBe("board");
+    expect(await titles(b)).toContain("1 P");
+    await draw("P", []);
+    expect(await store.deleteProblem(db, ME, b, id.P)).toBe("deleted");
+  });
+  it("changes nothing but the list of boards", async () => {
+    await log("X");
+    const before = [await overview(), await phone()];
+    await draw("Y");
+    expect([await overview(), await phone()]).toEqual(before);
+    expect((await store.loadAll(db, ME)).boards).toEqual([id.Y]);
+  });
+});
+
 describe("another person's sheet", () => {
   it("is refused everywhere", async () => {
     const before = JSON.stringify(await store.exportAll(db, ME));
@@ -234,7 +270,7 @@ describe("another person's sheet", () => {
     expect(await store.deleteSheet(db, OTHER, a)).toBe(false);
     expect(await store.saveProblem(db, OTHER, a, null, edit)).toBe(false);
     expect(await store.saveProblem(db, OTHER, a, id.X, edit)).toBe(false);
-    expect(await store.deleteProblem(db, OTHER, a, id.W)).toBe(false);
+    expect(await store.deleteProblem(db, OTHER, a, id.W)).toBe("kept");
     await store.swapDays(db, OTHER, a, 1, 2);
     expect(JSON.stringify(await store.exportAll(db, ME))).toBe(before);
     expect(await store.listItems(db, OTHER)).toEqual([]);

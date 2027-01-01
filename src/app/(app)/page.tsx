@@ -32,6 +32,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const { streak, plan } = o;
   const hasPlan = plan.state !== "empty";
   const todays = new Map(data.attempts.filter((a) => a.studyDate === o.today).map((a) => [a.problemId, a]));
+  const drawn = new Set(data.boards);
   const planIds = new Set(plan.problems.map((p) => p.id));
   const others = [...todays.keys()].filter((id) => !planIds.has(id)).map((id) => o.byId.get(id)!);
   const firstOpen = plan.state === "active" ? plan.problems.find((p) => !p.doneToday) : undefined;
@@ -67,7 +68,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const card = (p: Shown, note?: string | null, hero = false) => (
     <ItemCard
       key={p.id}
-      item={{ id: p.id, title: p.title, link: p.link, topics: topicsOf(p.topic), difficulty: p.difficulty, hint: p.hint, subject: subjectOf(p.subject), lesson: isLesson(p.link) }}
+      item={{ id: p.id, title: p.title, link: p.link, topics: topicsOf(p.topic), difficulty: p.difficulty, hint: p.hint, subject: subjectOf(p.subject), lesson: isLesson(p.link), board: drawn.has(p.id) }}
       serverNow={now.getTime()}
       focusedSince={active?.focusProblemId === p.id ? (active.focusStartedAt?.getTime() ?? null) : null}
       done={todays.get(p.id) ?? null}

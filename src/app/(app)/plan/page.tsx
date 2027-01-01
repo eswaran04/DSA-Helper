@@ -14,9 +14,10 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   // Only the person's own sheets are looked through, so any other ID opens the active one.
   const open = o.sheets.find((s) => s.id === wanted) ?? o.sheets.find((s) => s.active);
 
+  const drawn = new Set(data.boards);
   const show = (p: Item, day: number) => ({
     id: p.id, day, title: p.title, link: p.link, topic: p.topic, difficulty: p.difficulty, hint: p.hint,
-    done: o.done.has(p.id), doneBefore: p.doneBefore, subject: subjectOf(p.subject).key, subjectName: subjectOf(p.subject).name, lesson: isLesson(p.link),
+    done: o.done.has(p.id), doneBefore: p.doneBefore, subject: subjectOf(p.subject).key, subjectName: subjectOf(p.subject).name, lesson: isLesson(p.link), board: drawn.has(p.id),
   });
   const problems = open ? problemsIn(data, open.id) : [];
   const days = new Map<number, PlanDay>();
@@ -35,9 +36,9 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         {open && <p className="mt-2 text-muted">{open.done} of {plural(open.total, "item")} done. Missed days move the plan forward, so you are never behind.</p>}
       </header>
       {open && <SheetPicker key={`picker-${open.id}`} sheets={o.sheets} open={open} />}
-      {open && days.size > 0 && (
-        <PlanList key={open.id} sheet={open.id} days={[...days.values()]} subjects={subjectsOf(problems, o.done)}
-          currentDay={open.active && o.plan.state === "active" ? o.plan.day : null} />
+      {days.size > 0 && (
+        <PlanList key={open?.id ?? "none"} sheet={open?.id ?? null} days={[...days.values()]} subjects={subjectsOf(problems, o.done)}
+          currentDay={open?.active && o.plan.state === "active" ? o.plan.day : null} />
       )}
       <ImportPanel key={open ? "filled" : "empty"} startOpen={!open} sheets={o.sheets.map(({ id, name }) => ({ id, name }))} />
     </div>
