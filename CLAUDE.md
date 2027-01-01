@@ -23,6 +23,9 @@ Habit tracker for daily interview prep: DSA problems, plus lessons on operating 
 - `src/app/actions.ts` holds every server action. Each one must check the login and validate its input, because actions are public endpoints.
 - `src/lib/subjects.ts` turns a list's subject into a colour key and tells lessons from problems. `src/lib/stations.ts` groups the plan into the stops of the map.
 - `src/app/globals.css` holds the colours. Put `data-subject` on an element, then use `bg-fill` under white text and `mark` for lines and icons on the page. Use `card` or `glass` for surfaces and `panel` for the coloured one.
+- `src/db/boards.ts` holds every query on boards and their images. The browser reaches them through `src/app/api/board/`, not through server actions.
+- `src/lib/board/saver.ts` decides when a board is saved, tried again or asked about, and knows nothing of React or Excalidraw. `src/lib/board/session.ts` keeps a board that is not saved yet alive after its screen is left.
+- `src/components/BoardCanvas.tsx` is the only file that may import Excalidraw. It loads in the browser only, so the other screens do not carry its weight.
 - `src/lib/push/run.ts` handles a scheduled push, one person at a time. `vercel.json` sets the times in UTC, and a repeated call must send nothing.
 
 ## Rules that are easy to break
@@ -33,6 +36,9 @@ Habit tracker for daily interview prep: DSA problems, plus lessons on operating 
 - `attempts.completed_set` is saved when the result is logged, so later plan edits cannot take XP away.
 - `problems.done_before` marks work finished outside the app. It counts as done but earns no XP and keeps no streak.
 - A shared list can have a progress column per person. Always ask which one is theirs, and never guess.
-- Never delete a problem that has attempts. An import takes it out of the sheet, and an item in no sheet is shown as "Earlier".
+- Never delete a problem that has attempts or a board. An import takes it out of the sheet, and an item in no sheet is shown as "Earlier".
 - Exactly one sheet is active. Today, reminders and the iPhone app read only that one. Progress, topics and badges count the whole library, so switching sheets never changes them.
 - `day`, `day_label`, `sort` and `sprint` on `problems` are left from before sheets. Read them from `sheet_items`.
+- A board's version is made in the browser, and a save must name the version it was based on. That is how the server notices a change from another device, so never save without it.
+- `loadAll()` returns only the IDs of items with a board. A drawing can be 4 MB, so never load drawings with the rest.
+- `boards.elements` is `json`, not `jsonb`. `jsonb` refuses null characters and half emojis, which pasted text can contain.

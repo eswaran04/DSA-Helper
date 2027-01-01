@@ -6,7 +6,7 @@ const GOOGLE_PORT = 3124;
 
 export default defineConfig({
   testDir: "tests/e2e",
-  // tracker.spec.ts owns the owner's plan, and accounts.spec.ts owns sign-ups and members. Each runs in order, side by side.
+  // tracker.spec.ts owns the owner's plan, and accounts.spec.ts owns sign-ups and members, and the board files bring their own people. Each runs in order, side by side.
   workers: 4,
   fullyParallel: false,
   timeout: 30_000,

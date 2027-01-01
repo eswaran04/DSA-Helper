@@ -1,7 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import pg from "pg";
 import { studyDate } from "../../src/lib/game/studyDay";
-import { DB_PORT } from "../../playwright.config";
+import { sql } from "./db";
 import { logIn } from "./logIn";
 
 test.describe.configure({ mode: "serial" });
@@ -19,15 +18,6 @@ let page: Page;
 async function daysPass(n: number) {
   await sql(`update attempts set study_date = study_date - ${n} where user_id = 1`);
   await sql(`update sessions set study_date = study_date - ${n}, started_at = started_at - interval '${n} days' where user_id = 1`);
-}
-async function sql(text: string) {
-  const client = new pg.Client({ connectionString: `postgres://postgres@127.0.0.1:${DB_PORT}/postgres` });
-  await client.connect();
-  try {
-    return (await client.query(text)).rows;
-  } finally {
-    await client.end();
-  }
 }
 const card = (p: Page, title: string) => p.getByRole("article").filter({ has: p.getByRole("heading", { name: title }) });
 async function logResult(p: Page, title: string, outcome: string, confidence: number) {
@@ -208,8 +198,8 @@ test("a shared sheet starts where its owner left off", async () => {
   await expect(page.getByText("1 of 3 items done")).toBeVisible();
 
   await page.getByRole("button", { name: /^DSA/ }).click();
-  await expect(page.getByRole("link", { name: "Merge Intervals" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "What an index does" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Merge Intervals", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "What an index does", exact: true })).toHaveCount(0);
   await page.getByLabel("Search your plan").fill("nothing like this");
   await expect(page.getByText("Nothing matches")).toBeVisible();
 });
@@ -279,8 +269,8 @@ test("sheets can be opened, switched, renamed and deleted", async () => {
   // Only the active sheet has a current day.
   await expect(page.getByText("You are here")).toHaveCount(0);
   await page.getByLabel("Search your plan").fill("merge");
-  await expect(page.getByRole("link", { name: "Merge Intervals" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Merge Sorting" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Merge Intervals", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Merge Sorting", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Rename" }).click();
   await page.getByLabel("Sheet name").fill("Old plan");
   await page.getByRole("button", { name: "Save name" }).click();
@@ -312,14 +302,17 @@ for (const [name, width, scheme] of [["phone", 375, "light"], ["phone-dark", 375
     const errors: string[] = [];
     const ctx = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: scheme });
     const p = await ctx.newPage();
-    p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    // Excalidraw still listens for "unload", which Chromium reports and then ignores.
+    p.on("console", (m) => m.type() === "error" && !m.text().includes("unload is not allowed in this document") && errors.push(m.text()));
     p.on("pageerror", (e) => errors.push(e.message));
     await logIn(p);
-    for (const path of ["/", "/progress", "/plan", "/settings"]) {
+    const [{ id: item }] = await sql("select id from problems where user_id = 1 and title = 'Merge Intervals'");
+    for (const path of ["/", "/progress", "/plan", "/settings", `/board/${item}`]) {
       await p.goto(path);
       await p.waitForLoadState("networkidle");
+      if (path.startsWith("/board/")) await expect(p.locator(".excalidraw canvas.interactive")).toBeVisible();
       expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
-      await p.screenshot({ path: `test-results/shots/${name}${path === "/" ? "-today" : path.replace("/", "-")}.png`, fullPage: true });
+      await p.screenshot({ path: `test-results/shots/${name}${path === "/" ? "-today" : path.replace("/", "-").replace(/\/.*/, "")}.png`, fullPage: true });
     }
     expect(errors).toEqual([]);
     await ctx.close();

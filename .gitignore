@@ -44,3 +44,6 @@ next-env.d.ts
 /.data/
 /test-results/
 /playwright-report/
+
+# copied from Excalidraw by npm install
+/public/excalidraw/

@@ -76,6 +76,15 @@ An item in two sheets is the same item, matched by its link or name, so finishin
 
 Plan is where you open, rename and delete sheets, and where you choose the active one.
 
+### Boards
+
+Every problem and lesson has a board: an endless whiteboard for notes, drawings and pasted images. Open it with the Board button on Today or Plan. An item has one board however many sheets hold it.
+
+- A board saves itself a moment after each change. If the same board was changed on another device, the app asks which one to keep.
+- An item with a board is never deleted. If no sheet holds it any more, it is listed under "Earlier".
+- Boards and their images are part of the backup in Settings.
+- Images are kept in the database, each up to 4 MB. Once the database holds 800 MB, new images are refused and drawings still save. The limit is `DATABASE_LIMIT` in `src/db/boards.ts`.
+
 ## iPhone app
 
 People log in to the iPhone app with the same Google account. It needs no settings of its own.

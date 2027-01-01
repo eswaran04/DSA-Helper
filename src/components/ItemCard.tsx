@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { logResult, startStudy, undoResult } from "@/app/actions";
 import type { Outcome } from "@/lib/game/types";
 import type { Subject } from "@/lib/subjects";
+import { BoardLink } from "./BoardLink";
 import { useRun, useServerNow } from "./hooks";
 import { SubjectIcon } from "./Subject";
 
@@ -16,6 +17,8 @@ export interface Item {
   hint: string | null;
   subject: Subject;
   lesson: boolean;
+  /** Something is on its board. */
+  board: boolean;
 }
 
 interface Props {
@@ -137,6 +140,7 @@ export function ItemCard({ item, serverNow, focusedSince, done, note, running = 
           <div className="mt-5 flex flex-wrap gap-2">
             {running && focusedSince === null && <button className="btn btn-white" disabled={pending} onClick={() => run(() => startStudy(item.id))}>Work on this</button>}
             {item.link && <a href={item.link} target="_blank" rel="noreferrer" className={`btn ${focusedSince === null ? "btn-glass" : "btn-white"}`}>Open {item.lesson ? "lesson" : "problem"}<span aria-hidden="true">↗</span></a>}
+            <BoardLink item={item.id} title={item.title} filled={item.board} className="btn btn-glass" />
             <button className="btn btn-glass" onClick={() => setOpen(true)}>Log result</button>
           </div>
         )}
@@ -161,12 +165,17 @@ export function ItemCard({ item, serverNow, focusedSince, done, note, running = 
             {done && outcome ? <><span className="font-semibold text-ink">Done</span><span>. {(item.lesson ? outcome.lesson : outcome.problem)[1]}. Confidence {done.confidence} of 5.</span></> : facts.join(" · ")}
           </p>
         </div>
-        {done ? (
-          <button className="btn-text shrink-0" disabled={pending} onClick={() => run(async () => { await undoResult(item.id); setOpen(false); })}>Undo</button>
-        ) : !open && (
-          <div className="flex shrink-0 gap-4">
-            <button className="btn-text" disabled={pending} onClick={() => run(() => startStudy(item.id))}>Work on this</button>
-            <button className="btn-text" onClick={() => setOpen(true)}>Log result</button>
+        {(done || !open) && (
+          <div className="flex max-w-full shrink-0 flex-wrap gap-x-4">
+            <BoardLink item={item.id} title={item.title} filled={item.board} className="btn-text gap-1.5" />
+            {done ? (
+              <button className="btn-text" disabled={pending} onClick={() => run(async () => { await undoResult(item.id); setOpen(false); })}>Undo</button>
+            ) : (
+              <>
+                <button className="btn-text" disabled={pending} onClick={() => run(() => startStudy(item.id))}>Work on this</button>
+                <button className="btn-text" onClick={() => setOpen(true)}>Log result</button>
+              </>
+            )}
           </div>
         )}
       </div>

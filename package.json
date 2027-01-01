@@ -12,9 +12,11 @@
     "test:e2e": "playwright test",
     "typecheck": "next typegen && tsc --noEmit",
     "db:generate": "drizzle-kit generate",
+    "postinstall": "node scripts/copy-board-fonts.mjs",
     "secrets": "node scripts/make-secrets.mjs"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@vercel/functions": "^4.0.8",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.3",

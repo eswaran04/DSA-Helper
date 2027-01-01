@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as accounts from "@/db/accounts";
+import { saveBoard } from "@/db/boards";
 import * as store from "@/db/store";
 import type { Db } from "@/db/store";
 import { emptyDb } from "./testDb";
@@ -76,6 +77,15 @@ describe("actions called directly", () => {
     expect(await actions.switchSheet(two)).toBeNull();
     expect(await actions.deleteSheet(one)).toBeNull();
     expect(await store.listSheets(db, 2)).toEqual([{ id: two, name: "Two", active: true }]);
+  });
+  it("say why an item cannot be deleted", async () => {
+    token = await accounts.createLogin(db, 2);
+    const sheet = await actions.saveImport([row, { ...row, title: "Drawn", sort: 1 }], NEW);
+    const [solved, drawn] = (await store.listProblems(db, 2)).map((p) => p.id);
+    await store.logAttempt(db, 2, { problemId: solved, outcome: "alone", confidence: 3, note: null });
+    await saveBoard(db, 2, drawn, { base: null, version: crypto.randomUUID(), elements: [{ id: "s", type: "freedraw" }], background: null });
+    expect(await actions.deleteProblem(sheet, solved)).toBe("This problem has results, so it stays in your history.");
+    expect(await actions.deleteProblem(sheet, drawn)).toBe("This problem has a board. Clear the board first, then delete it.");
   });
   it("accept push addresses only from real push services", async () => {
     token = await accounts.createLogin(db, 2);

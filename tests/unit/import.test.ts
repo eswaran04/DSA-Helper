@@ -53,8 +53,8 @@ describe("parsing", () => {
 
 describe("mergePlan", () => {
   const rows = read("day,problem,link\n1,Two Sum,https://leetcode.com/problems/two-sum\n2,Valid Anagram,").rows;
-  const ex = (id: number, title: string, link: string | null, attempted: boolean, where: "here" | "elsewhere" | "both" | "nowhere" = "here") =>
-    ({ id, title, link, attempted, here: where === "here" || where === "both", elsewhere: where === "elsewhere" || where === "both" });
+  const ex = (id: number, title: string, link: string | null, keep: boolean, where: "here" | "elsewhere" | "both" | "nowhere" = "here") =>
+    ({ id, title, link, keep, here: where === "here" || where === "both", elsewhere: where === "elsewhere" || where === "both" });
 
   it("adds everything to an empty plan", () => {
     const m = mergePlan([], rows);
@@ -66,7 +66,7 @@ describe("mergePlan", () => {
     expect(m.update.map((u) => u.id)).toEqual([7, 8]);
     expect(m.insert).toEqual([]);
   });
-  it("never removes a problem that has attempts", () => {
+  it("never removes an item that has to be kept", () => {
     const m = mergePlan([ex(1, "Old done", null, true), ex(2, "Old open", null, false)], rows);
     expect(m.archive).toEqual([1]);
     expect(m.remove).toEqual([2]);

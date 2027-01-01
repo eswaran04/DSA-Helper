@@ -5,7 +5,8 @@ export interface StoredProblem {
   id: number;
   title: string;
   link: string | null;
-  attempted: boolean;
+  /** Has results, was done before or has a board, so it is never deleted. */
+  keep: boolean;
   /** In the sheet being imported into. */
   here: boolean;
   /** In another of the person's sheets. */
@@ -15,7 +16,7 @@ export interface StoredProblem {
 export interface Merge {
   insert: ImportRow[];
   update: { id: number; row: ImportRow }[];
-  /** Finished items missing from the new list. They leave the sheet, and their results stay. */
+  /** Items missing from the new list that have to be kept. They leave the sheet, and their results and boards stay. */
   archive: number[];
   /** Open items missing from the new list that another sheet still holds. */
   leave: number[];
@@ -52,8 +53,8 @@ export function mergePlan(existing: StoredProblem[], rows: ImportRow[]): Merge {
   return {
     insert: rows.filter((r) => !matched.has(r)),
     update: rows.filter((r) => matched.has(r)).map((row) => ({ id: matched.get(row)!, row })),
-    archive: ids(left.filter((p) => p.attempted)),
-    leave: ids(left.filter((p) => !p.attempted && p.elsewhere)),
-    remove: ids(left.filter((p) => !p.attempted && !p.elsewhere)),
+    archive: ids(left.filter((p) => p.keep)),
+    leave: ids(left.filter((p) => !p.keep && p.elsewhere)),
+    remove: ids(left.filter((p) => !p.keep && !p.elsewhere)),
   };
 }
